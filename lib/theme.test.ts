@@ -4,17 +4,13 @@ import { join } from "node:path";
 import { expect, test } from "vitest";
 
 const css = readFileSync("app/globals.css", "utf8");
-const [lightBlock, darkBlock] = [...css.matchAll(/:root \{([^}]*)\}/g)].map(
-  (m) => m[1],
-);
-const colors = (block: string) =>
-  Object.fromEntries(
-    [...block.matchAll(/--([\w-]+): (#[0-9a-f]{6});/g)].map((m) => [
-      m[1],
-      m[2],
-    ]),
-  );
-const themes = { light: colors(lightBlock), dark: colors(darkBlock) };
+const tokens = [
+  ...css.matchAll(/--([\w-]+): light-dark\((#[0-9a-f]{6}), (#[0-9a-f]{6})\);/g),
+];
+const themes = {
+  light: Object.fromEntries(tokens.map((m) => [m[1], m[2]])),
+  dark: Object.fromEntries(tokens.map((m) => [m[1], m[3]])),
+};
 
 function luminance(hex: string) {
   const [r, g, b] = [1, 3, 5].map((i) => {

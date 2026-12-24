@@ -29,6 +29,9 @@ export const viewport: Viewport = {
   ],
 };
 
+/** Runs before the first paint, so a stored theme does not flash. `ThemeToggle` stores it. */
+const STORED_THEME = `try{const t=localStorage.getItem("theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch{}`;
+
 const appearance = {
   variables: {
     colorPrimary: "var(--foreground)",
@@ -66,7 +69,12 @@ export default function RootLayout({
     <html
       lang="en"
       className={`${geistSans.variable} ${bricolage.variable} antialiased`}
+      // The script below adds the theme before React starts.
+      suppressHydrationWarning
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: STORED_THEME }} />
+      </head>
       <body>
         <ClerkProvider appearance={appearance}>{children}</ClerkProvider>
       </body>

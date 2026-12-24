@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation";
 import { useCallback, useSyncExternalStore } from "react";
 import { api } from "@/convex/_generated/api";
 import { loanState } from "@/lib/format";
+import { ThemeToggle } from "./theme-toggle";
 
 const LINKS = [
   { href: "/tools", label: "Tools" },
@@ -23,6 +24,11 @@ export function SiteHeader() {
   const pathname = usePathname();
   const me = useQuery(api.users.me);
   const incoming = useQuery(api.loans.incoming, me ? {} : "skip");
+  const links = me?.role === "admin" ? [...LINKS, ADMIN_LINK] : LINKS;
+  const current = links.findIndex(({ href }) => href === pathname);
+  /** The page moves the same way as the marker in the menu. */
+  const directionTo = (index: number) =>
+    index < current ? "nav-back" : "nav-forward";
   const waiting =
     incoming?.filter((loan) => loanState(loan) === "pending").length ?? 0;
 
@@ -37,7 +43,7 @@ export function SiteHeader() {
       <div className="mx-auto flex w-full max-w-page flex-wrap items-center justify-between gap-x-9 px-4 pt-2 pb-1 sm:px-6 md:py-0">
         <Link
           href="/tools"
-          transitionTypes={["nav"]}
+          transitionTypes={["nav", directionTo(0)]}
           className={`${linkClass} font-display text-xl font-semibold tracking-title`}
         >
           LendLoop
@@ -48,39 +54,40 @@ export function SiteHeader() {
         >
           {/* 20rem breaks before "Incoming requests" on every phone, so the late count and Admin link move nothing above them. */}
           <ul className="current-marker flex max-w-80 flex-wrap gap-x-5 whitespace-nowrap after:top-[calc(anchor(bottom)-6px)]! after:h-0.5! sm:max-w-none md:gap-x-6 md:after:top-auto! md:after:-bottom-px">
-            {(me?.role === "admin" ? [...LINKS, ADMIN_LINK] : LINKS).map(
-              ({ href, label }) => (
-                <li key={href}>
-                  <Link
-                    href={href}
-                    transitionTypes={["nav"]}
-                    aria-current={pathname === href ? "page" : undefined}
-                    className={`${linkClass} text-sm font-medium transition-colors ${
-                      pathname === href
-                        ? "not-supports-[anchor-name:--a]:underline"
-                        : "text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    {label}
-                    {href === "/incoming" && waiting > 0 && (
-                      <WaitingCount count={waiting} />
-                    )}
-                  </Link>
-                </li>
-              ),
-            )}
+            {links.map(({ href, label }, i) => (
+              <li key={href}>
+                <Link
+                  href={href}
+                  transitionTypes={["nav", directionTo(i)]}
+                  aria-current={pathname === href ? "page" : undefined}
+                  className={`${linkClass} text-sm font-medium transition-colors ${
+                    pathname === href
+                      ? "not-supports-[anchor-name:--a]:underline"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {label}
+                  {href === "/incoming" && waiting > 0 && (
+                    <WaitingCount count={waiting} />
+                  )}
+                </Link>
+              </li>
+            ))}
           </ul>
         </nav>
-        <div className="flex min-h-9 min-w-7 items-center justify-end pointer-coarse:min-h-11 pointer-coarse:min-w-11">
-          <UserButton
-            // Important, because the styles of Clerk are not in a cascade layer and win over plain utilities.
-            appearance={{
-              elements: {
-                userButtonTrigger:
-                  "pointer-coarse:min-h-11! pointer-coarse:min-w-11! justify-end!",
-              },
-            }}
-          />
+        <div className="flex items-center gap-2">
+          <ThemeToggle />
+          <div className="flex min-h-9 min-w-7 items-center justify-end pointer-coarse:min-h-11 pointer-coarse:min-w-11">
+            <UserButton
+              // Important, because the styles of Clerk are not in a cascade layer and win over plain utilities.
+              appearance={{
+                elements: {
+                  userButtonTrigger:
+                    "pointer-coarse:min-h-11! pointer-coarse:min-w-11! justify-end!",
+                },
+              }}
+            />
+          </div>
         </div>
       </div>
       <ConnectionLine />

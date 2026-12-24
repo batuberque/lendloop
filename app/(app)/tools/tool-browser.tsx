@@ -76,7 +76,7 @@ function ToolList({ category }: { category?: Category }) {
         title="No tools yet. List the first one."
         action={
           <Button asChild>
-            <Link href="/listings" transitionTypes={["nav"]}>
+            <Link href="/listings" transitionTypes={["nav", "nav-forward"]}>
               List a tool
             </Link>
           </Button>

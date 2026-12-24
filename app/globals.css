@@ -1,45 +1,42 @@
 @import "tailwindcss";
 
+/* The dark variant and light-dark() follow the system, until the visitor picks a theme. */
+@custom-variant dark {
+  &:where([data-theme="dark"], [data-theme="dark"] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(:not([data-theme="light"], [data-theme="light"] *)) {
+      @slot;
+    }
+  }
+}
+
 :root {
   color-scheme: light dark;
   --radius: 0.625rem;
-  --background: #e0e3e8;
-  --card: #f0f2f5;
-  --fill: #ced3db;
-  --foreground: #121922;
-  --muted-foreground: #464e59;
-  --border: #b8bec7;
-  --input: #6a727d;
-  --brand: #184da3;
-  --destructive: #9c1b1b;
-  --positive: #1b5831;
-  --warning: #6b430d;
-  --brand-tint: #c5dbfb;
-  --destructive-tint: #facecc;
-  --positive-tint: #bee7c8;
-  --warning-tint: #f2d9ac;
-  --primary-foreground: #f3f5f8;
+  --background: light-dark(#e0e3e8, #0b131f);
+  --card: light-dark(#f0f2f5, #141e2e);
+  --fill: light-dark(#ced3db, #253246);
+  --foreground: light-dark(#121922, #efe9db);
+  --muted-foreground: light-dark(#464e59, #a7b2c1);
+  --border: light-dark(#b8bec7, #303e52);
+  --input: light-dark(#6a727d, #6b7b93);
+  --brand: light-dark(#184da3, #8eadda);
+  --destructive: light-dark(#9c1b1b, #e58a7b);
+  --positive: light-dark(#1b5831, #82cb92);
+  --warning: light-dark(#6b430d, #e5ab66);
+  --brand-tint: light-dark(#c5dbfb, #1e3250);
+  --destructive-tint: light-dark(#facecc, #4c251f);
+  --positive-tint: light-dark(#bee7c8, #183a21);
+  --warning-tint: light-dark(#f2d9ac, #452b09);
+  --primary-foreground: light-dark(#f3f5f8, #0b131f);
 }
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0b131f;
-    --card: #141e2e;
-    --fill: #253246;
-    --foreground: #efe9db;
-    --muted-foreground: #a7b2c1;
-    --border: #303e52;
-    --input: #6b7b93;
-    --brand: #8eadda;
-    --destructive: #e58a7b;
-    --positive: #82cb92;
-    --warning: #e5ab66;
-    --brand-tint: #1e3250;
-    --destructive-tint: #4c251f;
-    --positive-tint: #183a21;
-    --warning-tint: #452b09;
-    --primary-foreground: #0b131f;
-  }
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 @theme inline {
@@ -240,7 +237,28 @@
   }
 }
 
-/* Only the list items take part. The page under them stays live, so it takes clicks at any moment. */
+@keyframes page-in {
+  from {
+    opacity: 0;
+    translate: var(--shift);
+  }
+}
+@keyframes page-out {
+  to {
+    opacity: 0;
+    translate: var(--shift);
+  }
+}
+@keyframes reveal {
+  from {
+    clip-path: circle(0 at var(--reveal-x) var(--reveal-y));
+  }
+  to {
+    clip-path: circle(hypot(100vw, 100vh) at var(--reveal-x) var(--reveal-y));
+  }
+}
+
+/* Only the page content and the list items take part. The rest stays live, so it takes clicks at any moment. */
 :root {
   view-transition-name: none;
 }
@@ -262,6 +280,43 @@
   border-radius: 14px;
   box-shadow: 0 0 0 8px var(--background);
 }
+/* Pages lie side by side in the order of the menu. The old one leaves quickly, the new one comes from its side. */
+::view-transition-old(.page-forward) {
+  --shift: -8px;
+}
+::view-transition-new(.page-forward) {
+  --shift: 16px;
+}
+::view-transition-old(.page-back) {
+  --shift: 8px;
+}
+::view-transition-new(.page-back) {
+  --shift: -16px;
+}
+::view-transition-old(.page-forward),
+::view-transition-old(.page-back) {
+  animation: 90ms ease-out both page-out;
+}
+::view-transition-new(.page-forward),
+::view-transition-new(.page-back) {
+  animation: 220ms var(--ease-out) 60ms both page-in;
+}
+/* Only a change of theme takes the whole page, and then nothing else moves. */
+:root[data-theme-change] {
+  view-transition-name: root;
+
+  & * {
+    view-transition-name: none !important;
+    transition: none !important;
+  }
+}
+::view-transition-old(root) {
+  animation: none;
+}
+::view-transition-new(root) {
+  mix-blend-mode: normal;
+  animation: 350ms var(--ease-move) reveal;
+}
 /* A loan on its way to another section passes over the other rows. */
 ::view-transition-group(.traveller) {
   z-index: 1;
@@ -279,6 +334,10 @@
     200ms var(--ease-out) 80ms both shrink-in;
 }
 @media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    --shift: 0px;
+  }
   ::view-transition-group(.list-item) {
     animation-duration: 0s;
   }

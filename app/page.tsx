@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { EmptyState } from "@/components/empty-state";
 import { ListLimit } from "@/components/list";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { api } from "@/convex/_generated/api";
 import { LazyToolField } from "./lazy-tool-field";
 import { PublicBoard, PublicBoardSkeleton } from "./public-board";
@@ -11,10 +12,11 @@ import { SignInCta } from "./sign-in-cta";
 export default function Home() {
   return (
     <div className="mx-auto w-full max-w-page px-4 sm:px-6">
-      <header className="py-4">
+      <header className="flex items-center justify-between py-4">
         <p className="font-display text-xl font-semibold tracking-title">
           LendLoop
         </p>
+        <ThemeToggle />
       </header>
       <main>
         <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 gap-y-6 pt-10 pb-12 min-[68rem]:grid-rows-[1fr_auto_1fr] min-[68rem]:pt-8">

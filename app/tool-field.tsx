@@ -24,7 +24,11 @@ export default function ToolField() {
 
   return (
     <>
-      <div ref={root} aria-hidden className="size-full">
+      <div
+        ref={root}
+        aria-hidden
+        className="size-full border-border text-input"
+      >
         {Object.values(DRAWINGS).map(({ Icon, body, gap }, i) => (
           <Icon key={i} className="hidden">
             {body && <path d={body} />}
@@ -108,9 +112,9 @@ function startField(root: HTMLElement) {
 
   /** Draws one frame, and tells if the change goes on. */
   function draw(time: number) {
-    const style = getComputedStyle(root);
-    const edgeColor = style.getPropertyValue("--border");
-    const fullColor = style.getPropertyValue("--input");
+    // Real color properties: a canvas does not understand the light-dark() of the variables.
+    const { color: fullColor, borderTopColor: edgeColor } =
+      getComputedStyle(root);
     context!.clearRect(0, 0, canvas.width, canvas.height);
     let changing = false;
     for (let cell = 0; cell < now.length; cell++) {
@@ -164,6 +168,8 @@ function startField(root: HTMLElement) {
   }
 
   function resize() {
+    // Next.js keeps the page in the document, hidden, after a visitor leaves it.
+    if (!canvas.clientWidth) return;
     const first = columns === 0;
     const scale = devicePixelRatio;
     const small = canvas.clientWidth < 200;
@@ -193,6 +199,8 @@ function startField(root: HTMLElement) {
   });
   size.observe(canvas);
   view.observe(canvas);
+  const theme = new MutationObserver(update);
+  theme.observe(document.documentElement, { attributeFilter: ["data-theme"] });
   reducedMotion.addEventListener("change", update);
   darkTheme.addEventListener("change", update);
 
@@ -206,6 +214,7 @@ function startField(root: HTMLElement) {
       clearTimeout(timer);
       size.disconnect();
       view.disconnect();
+      theme.disconnect();
       reducedMotion.removeEventListener("change", update);
       darkTheme.removeEventListener("change", update);
     },

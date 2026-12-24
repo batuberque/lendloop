@@ -26,7 +26,7 @@ export function MyRequests() {
         title="No requests yet. Find a tool to borrow."
         action={
           <Button asChild>
-            <Link href="/tools" transitionTypes={["nav"]}>
+            <Link href="/tools" transitionTypes={["nav", "nav-back"]}>
               Browse tools
             </Link>
           </Button>
