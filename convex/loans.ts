@@ -1,6 +1,11 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import {
+  mutation,
+  query,
+  type MutationCtx,
+  type QueryCtx,
+} from "./_generated/server";
 import { enqueue } from "./automation";
 import { requireAdmin, requireUser } from "./lib/auth";
 import { assertLoanRange, isoDay } from "./lib/dates";
@@ -8,17 +13,28 @@ import { assertLoanRange, isoDay } from "./lib/dates";
 const LIMIT = 200;
 
 /** Every status change goes through here, so no change can miss its notification. */
-async function changeStatus(ctx: MutationCtx, loan: Doc<"loans">, status: Doc<"loans">["status"]) {
+async function changeStatus(
+  ctx: MutationCtx,
+  loan: Doc<"loans">,
+  status: Doc<"loans">["status"],
+) {
   await ctx.db.patch("loans", loan._id, { status });
   // The person who did not make the change gets the message.
   const recipientId = status === "cancelled" ? loan.ownerId : loan.borrowerId;
-  await enqueue(ctx, { loanId: loan._id, kind: "status_changed", loanStatus: status, recipientId });
+  await enqueue(ctx, {
+    loanId: loan._id,
+    kind: "status_changed",
+    loanStatus: status,
+    recipientId,
+  });
 }
 
 export async function declinePending(ctx: MutationCtx, toolId: Id<"tools">) {
   const pending = await ctx.db
     .query("loans")
-    .withIndex("by_tool_status", (q) => q.eq("toolId", toolId).eq("status", "pending"))
+    .withIndex("by_tool_status", (q) =>
+      q.eq("toolId", toolId).eq("status", "pending"),
+    )
     .collect();
   for (const loan of pending) await changeStatus(ctx, loan, "declined");
 }
@@ -29,21 +45,42 @@ export const request = mutation({
   handler: async (ctx, { toolId, startDate, endDate }) => {
     const me = await requireUser(ctx);
     const tool = await ctx.db.get("tools", toolId);
-    if (!tool || tool.removed) throw new ConvexError("This tool is no longer listed.");
-    if (tool.ownerId === me._id) throw new ConvexError("This is your own tool.");
-    if (tool.activeLoanId) throw new ConvexError("This tool is booked right now.");
+    if (!tool || tool.removed)
+      throw new ConvexError("This tool is no longer listed.");
+    if (tool.ownerId === me._id)
+      throw new ConvexError("This is your own tool.");
+    if (tool.activeLoanId)
+      throw new ConvexError("This tool is booked right now.");
     assertLoanRange(startDate, endDate, Date.now());
     const pending = await ctx.db
       .query("loans")
-      .withIndex("by_tool_status", (q) => q.eq("toolId", toolId).eq("status", "pending"))
+      .withIndex("by_tool_status", (q) =>
+        q.eq("toolId", toolId).eq("status", "pending"),
+      )
       .collect();
-    if (pending.some((l) => l.borrowerId === me._id && l.endDate >= isoDay(Date.now()))) {
-      throw new ConvexError("You already have a pending request for this tool.");
+    if (
+      pending.some(
+        (l) => l.borrowerId === me._id && l.endDate >= isoDay(Date.now()),
+      )
+    ) {
+      throw new ConvexError(
+        "You already have a pending request for this tool.",
+      );
     }
     const loanId = await ctx.db.insert("loans", {
-      toolId, ownerId: tool.ownerId, borrowerId: me._id, startDate, endDate, status: "pending",
+      toolId,
+      ownerId: tool.ownerId,
+      borrowerId: me._id,
+      startDate,
+      endDate,
+      status: "pending",
     });
-    await enqueue(ctx, { loanId, kind: "request_created", loanStatus: "pending", recipientId: tool.ownerId });
+    await enqueue(ctx, {
+      loanId,
+      kind: "request_created",
+      loanStatus: "pending",
+      recipientId: tool.ownerId,
+    });
     return loanId;
   },
 });
@@ -60,7 +97,8 @@ async function getOwnLoan(
   const loan = await ctx.db.get("loans", loanId);
   if (!loan) throw new ConvexError("This request does not exist.");
   if (loan[side] !== me._id) throw new ConvexError(refusal);
-  if (loan.status !== expected) throw new ConvexError(`This request is already ${loan.status}.`);
+  if (loan.status !== expected)
+    throw new ConvexError(`This request is already ${loan.status}.`);
   return loan;
 }
 
@@ -68,12 +106,21 @@ export const decide = mutation({
   args: { loanId: v.id("loans"), approve: v.boolean() },
   returns: v.null(),
   handler: async (ctx, { loanId, approve }) => {
-    const loan = await getOwnLoan(ctx, loanId, "ownerId", "Only the owner of the tool can answer this request.", "pending");
+    const loan = await getOwnLoan(
+      ctx,
+      loanId,
+      "ownerId",
+      "Only the owner of the tool can answer this request.",
+      "pending",
+    );
     if (approve) {
-      if (loan.endDate < isoDay(Date.now())) throw new ConvexError("This request has expired.");
+      if (loan.endDate < isoDay(Date.now()))
+        throw new ConvexError("This request has expired.");
       const tool = await ctx.db.get("tools", loan.toolId);
-      if (!tool || tool.removed) throw new ConvexError("This tool is no longer listed.");
-      if (tool.activeLoanId) throw new ConvexError("This tool is already booked for someone else.");
+      if (!tool || tool.removed)
+        throw new ConvexError("This tool is no longer listed.");
+      if (tool.activeLoanId)
+        throw new ConvexError("This tool is already booked for someone else.");
       await ctx.db.patch("tools", tool._id, { activeLoanId: loanId });
     }
     await changeStatus(ctx, loan, approve ? "approved" : "declined");
@@ -85,7 +132,13 @@ export const cancel = mutation({
   args: { loanId: v.id("loans") },
   returns: v.null(),
   handler: async (ctx, { loanId }) => {
-    const loan = await getOwnLoan(ctx, loanId, "borrowerId", "You can cancel only your own requests.", "pending");
+    const loan = await getOwnLoan(
+      ctx,
+      loanId,
+      "borrowerId",
+      "You can cancel only your own requests.",
+      "pending",
+    );
     await changeStatus(ctx, loan, "cancelled");
     return null;
   },
@@ -96,7 +149,13 @@ export const markReturned = mutation({
   args: { loanId: v.id("loans") },
   returns: v.null(),
   handler: async (ctx, { loanId }) => {
-    const loan = await getOwnLoan(ctx, loanId, "ownerId", "Only the owner of the tool can confirm the return.", "approved");
+    const loan = await getOwnLoan(
+      ctx,
+      loanId,
+      "ownerId",
+      "Only the owner of the tool can confirm the return.",
+      "approved",
+    );
     await ctx.db.patch("tools", loan.toolId, { activeLoanId: undefined });
     await changeStatus(ctx, loan, "returned");
     return null;
@@ -108,7 +167,11 @@ async function present(ctx: QueryCtx, loan: Doc<"loans">) {
     ctx.db.get("tools", loan.toolId),
     ctx.db.get("users", loan.ownerId),
     ctx.db.get("users", loan.borrowerId),
-    ctx.db.query("automationEvents").withIndex("by_loan", (q) => q.eq("loanId", loan._id)).order("desc").take(3),
+    ctx.db
+      .query("automationEvents")
+      .withIndex("by_loan", (q) => q.eq("loanId", loan._id))
+      .order("desc")
+      .take(3),
   ]);
   return {
     _id: loan._id,
@@ -120,18 +183,32 @@ async function present(ctx: QueryCtx, loan: Doc<"loans">) {
     startDate: loan.startDate,
     endDate: loan.endDate,
     status: loan.status,
-    activity: events.map((e) => ({ _id: e._id, kind: e.kind, loanStatus: e.loanStatus, state: e.state, at: e.updatedAt })),
+    activity: events.map((e) => ({
+      _id: e._id,
+      kind: e.kind,
+      loanStatus: e.loanStatus,
+      state: e.state,
+      at: e.updatedAt,
+    })),
   };
 }
 
 const presentNewestFirst = (ctx: QueryCtx, loans: Doc<"loans">[]) =>
-  Promise.all(loans.sort((a, b) => b._creationTime - a._creationTime).map((l) => present(ctx, l)));
+  Promise.all(
+    loans
+      .sort((a, b) => b._creationTime - a._creationTime)
+      .map((l) => present(ctx, l)),
+  );
 
 export const myRequests = query({
   args: {},
   handler: async (ctx) => {
     const me = await requireUser(ctx);
-    const loans = await ctx.db.query("loans").withIndex("by_borrower", (q) => q.eq("borrowerId", me._id)).order("desc").take(LIMIT);
+    const loans = await ctx.db
+      .query("loans")
+      .withIndex("by_borrower", (q) => q.eq("borrowerId", me._id))
+      .order("desc")
+      .take(LIMIT);
     return await Promise.all(loans.map((l) => present(ctx, l)));
   },
 });
@@ -141,7 +218,13 @@ export const incoming = query({
   handler: async (ctx) => {
     const me = await requireUser(ctx);
     const open = (status: "approved" | "pending", rows: number) =>
-      ctx.db.query("loans").withIndex("by_owner_status", (q) => q.eq("ownerId", me._id).eq("status", status)).order("desc").take(rows);
+      ctx.db
+        .query("loans")
+        .withIndex("by_owner_status", (q) =>
+          q.eq("ownerId", me._id).eq("status", status),
+        )
+        .order("desc")
+        .take(rows);
     // Closed loans get only the rows that open ones leave, so they cannot push an open loan out of the list.
     const approved = await open("approved", LIMIT);
     const pending = await open("pending", LIMIT - approved.length);
@@ -149,7 +232,12 @@ export const incoming = query({
       .query("loans")
       .withIndex("by_owner", (q) => q.eq("ownerId", me._id))
       .order("desc")
-      .filter((q) => q.and(q.neq(q.field("status"), "approved"), q.neq(q.field("status"), "pending")))
+      .filter((q) =>
+        q.and(
+          q.neq(q.field("status"), "approved"),
+          q.neq(q.field("status"), "pending"),
+        ),
+      )
       .take(LIMIT - approved.length - pending.length);
     return await presentNewestFirst(ctx, [...approved, ...pending, ...closed]);
   },
@@ -160,7 +248,10 @@ export const listAll = query({
   handler: async (ctx) => {
     await requireAdmin(ctx);
     // Booked loans first, for the same reason as in `incoming`.
-    const approved = await ctx.db.query("loans").withIndex("by_status_end", (q) => q.eq("status", "approved")).take(LIMIT);
+    const approved = await ctx.db
+      .query("loans")
+      .withIndex("by_status_end", (q) => q.eq("status", "approved"))
+      .take(LIMIT);
     const others = await ctx.db
       .query("loans")
       .order("desc")

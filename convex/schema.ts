@@ -8,7 +8,11 @@ export const category = v.union(
   v.literal("camping"),
   v.literal("other"),
 );
-export const condition = v.union(v.literal("like new"), v.literal("good"), v.literal("worn"));
+export const condition = v.union(
+  v.literal("like new"),
+  v.literal("good"),
+  v.literal("worn"),
+);
 const loanStatus = v.union(
   v.literal("pending"),
   v.literal("approved"),
@@ -70,7 +74,12 @@ export default defineSchema({
     kind: eventKind,
     loanStatus,
     recipientId: v.id("users"),
-    state: v.union(v.literal("queued"), v.literal("sending"), v.literal("sent"), v.literal("failed")),
+    state: v.union(
+      v.literal("queued"),
+      v.literal("sending"),
+      v.literal("sent"),
+      v.literal("failed"),
+    ),
     // The n8n execution that holds the claim, and when it took it.
     runId: v.optional(v.string()),
     claimedAt: v.optional(v.number()),

@@ -8,19 +8,27 @@ import { category, condition } from "./schema";
 // shortcut: lists are capped at 200 rows, switch to usePaginatedQuery when a neighborhood outgrows that.
 const LIMIT = 200;
 
-const fields = { name: v.string(), category, condition, description: v.string() };
+const fields = {
+  name: v.string(),
+  category,
+  condition,
+  description: v.string(),
+};
 
 function clean<T extends { name: string; description: string }>(input: T): T {
   const name = input.name.trim();
   const description = input.description.trim();
-  if (name.length < 2 || name.length > 80) throw new ConvexError("The name must have 2 to 80 characters.");
-  if (description.length > 500) throw new ConvexError("The description can have 500 characters at most.");
+  if (name.length < 2 || name.length > 80)
+    throw new ConvexError("The name must have 2 to 80 characters.");
+  if (description.length > 500)
+    throw new ConvexError("The description can have 500 characters at most.");
   return { ...input, name, description };
 }
 
 async function getLiveTool(ctx: QueryCtx, toolId: Id<"tools">) {
   const tool = await ctx.db.get("tools", toolId);
-  if (!tool || tool.removed) throw new ConvexError("This tool is no longer listed.");
+  if (!tool || tool.removed)
+    throw new ConvexError("This tool is no longer listed.");
   return tool;
 }
 
@@ -44,10 +52,19 @@ export const list = query({
   handler: async (ctx, args) => {
     const me = await requireUser(ctx);
     const wanted = args.category;
-    const tools = await (wanted
-      ? ctx.db.query("tools").withIndex("by_removed_category", (q) => q.eq("removed", false).eq("category", wanted))
-      : ctx.db.query("tools").withIndex("by_removed", (q) => q.eq("removed", false))
-    ).order("desc").take(LIMIT);
+    const tools = await (
+      wanted
+        ? ctx.db
+            .query("tools")
+            .withIndex("by_removed_category", (q) =>
+              q.eq("removed", false).eq("category", wanted),
+            )
+        : ctx.db
+            .query("tools")
+            .withIndex("by_removed", (q) => q.eq("removed", false))
+    )
+      .order("desc")
+      .take(LIMIT);
     return await Promise.all(
       tools.map(async (tool) => {
         const owner = await ctx.db.get("users", tool.ownerId);
@@ -73,12 +90,21 @@ export const mine = query({
     const me = await requireUser(ctx);
     const tools = await ctx.db
       .query("tools")
-      .withIndex("by_owner", (q) => q.eq("ownerId", me._id).eq("removed", false))
+      .withIndex("by_owner", (q) =>
+        q.eq("ownerId", me._id).eq("removed", false),
+      )
       .order("desc")
       .take(LIMIT);
-    return tools.map(({ _id, name, category, condition, description, activeLoanId }) => ({
-      _id, name, category, condition, description, available: !activeLoanId,
-    }));
+    return tools.map(
+      ({ _id, name, category, condition, description, activeLoanId }) => ({
+        _id,
+        name,
+        category,
+        condition,
+        description,
+        available: !activeLoanId,
+      }),
+    );
   },
 });
 
@@ -87,7 +113,11 @@ export const create = mutation({
   returns: v.id("tools"),
   handler: async (ctx, args) => {
     const me = await requireUser(ctx);
-    return await ctx.db.insert("tools", { ...clean(args), ownerId: me._id, removed: false });
+    return await ctx.db.insert("tools", {
+      ...clean(args),
+      ownerId: me._id,
+      removed: false,
+    });
   },
 });
 
@@ -97,7 +127,8 @@ export const update = mutation({
   handler: async (ctx, { toolId, ...input }) => {
     const me = await requireUser(ctx);
     const tool = await getLiveTool(ctx, toolId);
-    if (tool.ownerId !== me._id) throw new ConvexError("You can edit only your own listings.");
+    if (tool.ownerId !== me._id)
+      throw new ConvexError("You can edit only your own listings.");
     await ctx.db.patch("tools", toolId, clean(input));
     return null;
   },
@@ -110,9 +141,11 @@ export const remove = mutation({
     const me = await requireUser(ctx);
     const tool = await getLiveTool(ctx, toolId);
     const isAdmin = me.role === "admin";
-    if (tool.ownerId !== me._id && !isAdmin) throw new ConvexError("You can remove only your own listings.");
+    if (tool.ownerId !== me._id && !isAdmin)
+      throw new ConvexError("You can remove only your own listings.");
     // An admin may take a listing down at any time. The running loan stays open until it is returned.
-    if (tool.activeLoanId && !isAdmin) throw new ConvexError("This tool is booked. Mark it as returned first.");
+    if (tool.activeLoanId && !isAdmin)
+      throw new ConvexError("This tool is booked. Mark it as returned first.");
     await ctx.db.patch("tools", toolId, { removed: true });
     await declinePending(ctx, toolId);
     return null;

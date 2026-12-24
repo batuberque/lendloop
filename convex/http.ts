@@ -6,7 +6,10 @@ import { verify } from "./lib/signature";
 const http = httpRouter();
 
 /** Registers a POST endpoint that runs `handler` only when the n8n signature is valid. */
-function signedRoute(path: string, handler: (ctx: ActionCtx, body: Record<string, unknown>) => Promise<unknown>) {
+function signedRoute(
+  path: string,
+  handler: (ctx: ActionCtx, body: Record<string, unknown>) => Promise<unknown>,
+) {
   http.route({
     path,
     method: "POST",
@@ -28,11 +31,15 @@ function signedRoute(path: string, handler: (ctx: ActionCtx, body: Record<string
       } catch {
         return new Response("Invalid JSON", { status: 400 });
       }
-      if (typeof input !== "object" || input === null) return new Response("Invalid JSON", { status: 400 });
+      if (typeof input !== "object" || input === null)
+        return new Response("Invalid JSON", { status: 400 });
       try {
-        return Response.json(await handler(ctx, input as Record<string, unknown>));
+        return Response.json(
+          await handler(ctx, input as Record<string, unknown>),
+        );
       } catch (e) {
-        if (e instanceof InputError) return new Response(e.message, { status: 400 });
+        if (e instanceof InputError)
+          return new Response(e.message, { status: 400 });
         throw e;
       }
     }),
@@ -43,26 +50,34 @@ class InputError extends Error {}
 
 /** Refuses a missing or wrong field, so a broken workflow fails its run instead of ending green. */
 function text(value: unknown, max = 200) {
-  if (typeof value !== "string" || !value || value.length > max) throw new InputError("Missing or invalid field");
+  if (typeof value !== "string" || !value || value.length > max)
+    throw new InputError("Missing or invalid field");
   return value;
 }
 
 // Error texts may be long or empty, and refusing one would lose the report. They are cut where they are stored.
 function errorText(value: unknown) {
-  if (typeof value !== "string") throw new InputError("Missing or invalid field");
+  if (typeof value !== "string")
+    throw new InputError("Missing or invalid field");
   return value;
 }
 
 function outcomeOf(value: unknown) {
-  if (value !== "sent" && value !== "failed") throw new InputError("Unknown outcome");
+  if (value !== "sent" && value !== "failed")
+    throw new InputError("Unknown outcome");
   return value;
 }
 
 signedRoute("/n8n/events/claim", (ctx, b) =>
-  ctx.runMutation(internal.automation.claim, { key: text(b.key), runId: text(b.runId) }),
+  ctx.runMutation(internal.automation.claim, {
+    key: text(b.key),
+    runId: text(b.runId),
+  }),
 );
 signedRoute("/n8n/overdue", async (ctx, b) => ({
-  reminders: await ctx.runMutation(internal.automation.claimOverdue, { runId: text(b.runId) }),
+  reminders: await ctx.runMutation(internal.automation.claimOverdue, {
+    runId: text(b.runId),
+  }),
 }));
 signedRoute("/n8n/events/complete", (ctx, b) =>
   ctx.runMutation(internal.automation.complete, {
@@ -74,7 +89,10 @@ signedRoute("/n8n/events/complete", (ctx, b) =>
 );
 signedRoute("/n8n/failures", (ctx, b) =>
   ctx.runMutation(internal.automation.recordFailure, {
-    executionId: text(b.executionId), workflow: text(b.workflow), node: text(b.node), message: errorText(b.message),
+    executionId: text(b.executionId),
+    workflow: text(b.workflow),
+    node: text(b.node),
+    message: errorText(b.message),
   }),
 );
 

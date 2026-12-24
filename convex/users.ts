@@ -9,8 +9,14 @@ export const store = mutation({
   handler: async (ctx) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Sign in to continue.");
-    if (!identity.email) throw new ConvexError("Your account has no email address. Add one, then sign in again.");
-    const profile = { name: identity.name ?? identity.givenName ?? "Neighbor", email: identity.email };
+    if (!identity.email)
+      throw new ConvexError(
+        "Your account has no email address. Add one, then sign in again.",
+      );
+    const profile = {
+      name: identity.name ?? identity.givenName ?? "Neighbor",
+      email: identity.email,
+    };
     const user = await currentUser(ctx);
     if (!user) {
       await ctx.db.insert("users", {
@@ -30,7 +36,14 @@ export const me = query({
   args: {},
   handler: async (ctx) => {
     const user = await currentUser(ctx);
-    return user && { _id: user._id, name: user.name, role: user.role, trustedLender: user.trustedLender };
+    return (
+      user && {
+        _id: user._id,
+        name: user.name,
+        role: user.role,
+        trustedLender: user.trustedLender,
+      }
+    );
   },
 });
 
@@ -39,7 +52,13 @@ export const listForAdmin = query({
   handler: async (ctx) => {
     await requireAdmin(ctx);
     const users = await ctx.db.query("users").order("desc").take(200);
-    return users.map(({ _id, name, email, role, trustedLender }) => ({ _id, name, email, role, trustedLender }));
+    return users.map(({ _id, name, email, role, trustedLender }) => ({
+      _id,
+      name,
+      email,
+      role,
+      trustedLender,
+    }));
   },
 });
 
@@ -56,11 +75,18 @@ export const setTrustedLender = mutation({
 // Internal on purpose: roles change only through the CLI or dashboard, so no client can promote itself.
 // npx convex run users:setRole '{"email":"you@example.com","role":"admin"}'
 export const setRole = internalMutation({
-  args: { email: v.string(), role: v.union(v.literal("admin"), v.literal("user")) },
+  args: {
+    email: v.string(),
+    role: v.union(v.literal("admin"), v.literal("user")),
+  },
   returns: v.null(),
   handler: async (ctx, { email, role }) => {
-    const user = await ctx.db.query("users").withIndex("by_email", (q) => q.eq("email", email)).unique();
-    if (!user) throw new ConvexError("No user with this email has signed in yet.");
+    const user = await ctx.db
+      .query("users")
+      .withIndex("by_email", (q) => q.eq("email", email))
+      .unique();
+    if (!user)
+      throw new ConvexError("No user with this email has signed in yet.");
     await ctx.db.patch("users", user._id, { role });
     return null;
   },

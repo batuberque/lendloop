@@ -8,17 +8,37 @@ import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
 const NOW = Date.parse("2026-12-24T10:00:00Z");
-const drill = { name: "Hammer drill", category: "power tools" as const, condition: "good" as const, description: "SDS bits included" };
+const drill = {
+  name: "Hammer drill",
+  category: "power tools" as const,
+  condition: "good" as const,
+  description: "SDS bits included",
+};
 
 async function setup() {
   const t = convexTest(schema, modules);
-  const as = (name: string) => t.withIdentity({ name: `${name} Smith`, email: `${name.toLowerCase()}@example.com`, subject: name });
-  const [owner, borrower, stranger, admin] = ["Olive", "Ben", "Sam", "Ada"].map(as);
-  for (const u of [owner, borrower, stranger, admin]) await u.mutation(api.users.store, {});
-  await t.mutation(internal.users.setRole, { email: "ada@example.com", role: "admin" });
+  const as = (name: string) =>
+    t.withIdentity({
+      name: `${name} Smith`,
+      email: `${name.toLowerCase()}@example.com`,
+      subject: name,
+    });
+  const [owner, borrower, stranger, admin] = ["Olive", "Ben", "Sam", "Ada"].map(
+    as,
+  );
+  for (const u of [owner, borrower, stranger, admin])
+    await u.mutation(api.users.store, {});
+  await t.mutation(internal.users.setRole, {
+    email: "ada@example.com",
+    role: "admin",
+  });
   const toolId = await owner.mutation(api.tools.create, drill);
   const requestLoan = (who = borrower, id = toolId) =>
-    who.mutation(api.loans.request, { toolId: id, startDate: "2026-12-24", endDate: "2026-12-26" });
+    who.mutation(api.loans.request, {
+      toolId: id,
+      startDate: "2026-12-24",
+      endDate: "2026-12-26",
+    });
   return { t, owner, borrower, stranger, admin, toolId, requestLoan };
 }
 
@@ -36,7 +56,10 @@ beforeEach(() => {
   vi.stubEnv("N8N_TO_CONVEX_SECRET", "inbound-secret");
   vi.stubEnv("CONVEX_TO_N8N_SECRET", "outbound-secret");
   vi.stubEnv("N8N_WEBHOOK_URL", "https://n8n.test/webhook");
-  vi.stubGlobal("fetch", vi.fn(async () => new Response("ok", { status: 202 })));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response("ok", { status: 202 })),
+  );
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -47,8 +70,13 @@ afterEach(() => {
 describe("privacy of the public page", () => {
   test("shows name and category only, and hides tools that are out", async () => {
     const { t, owner, requestLoan } = await setup();
-    expect(await t.query(api.tools.listPublic, {})).toEqual([{ name: "Hammer drill", category: "power tools" }]);
-    await owner.mutation(api.loans.decide, { loanId: await requestLoan(), approve: true });
+    expect(await t.query(api.tools.listPublic, {})).toEqual([
+      { name: "Hammer drill", category: "power tools" },
+    ]);
+    await owner.mutation(api.loans.decide, {
+      loanId: await requestLoan(),
+      approve: true,
+    });
     expect(await t.query(api.tools.listPublic, {})).toEqual([]);
   });
 
@@ -57,7 +85,13 @@ describe("privacy of the public page", () => {
     const loanId = await requestLoan();
     const { _id: ownerId } = (await owner.query(api.users.me, {}))!;
     await t.run(async (ctx) => {
-      for (let i = 0; i < 200; i++) await ctx.db.insert("tools", { ...drill, ownerId, removed: false, activeLoanId: loanId });
+      for (let i = 0; i < 200; i++)
+        await ctx.db.insert("tools", {
+          ...drill,
+          ownerId,
+          removed: false,
+          activeLoanId: loanId,
+        });
       expect((await ctx.db.get("tools", toolId))?.activeLoanId).toBeUndefined();
     });
     expect(await t.query(api.tools.listPublic, {})).toHaveLength(1);
@@ -67,56 +101,91 @@ describe("privacy of the public page", () => {
     const { t, toolId } = await setup();
     await expect(t.query(api.tools.list, {})).rejects.toThrow("Sign in");
     await expect(t.query(api.loans.incoming, {})).rejects.toThrow("Sign in");
-    await expect(t.mutation(api.tools.remove, { toolId })).rejects.toThrow("Sign in");
+    await expect(t.mutation(api.tools.remove, { toolId })).rejects.toThrow(
+      "Sign in",
+    );
   });
 });
 
 describe("access rules live in Convex, not in the UI", () => {
   test("a user cannot edit or remove someone else's listing", async () => {
     const { stranger, toolId } = await setup();
-    await expect(stranger.mutation(api.tools.update, { toolId, ...drill, name: "Mine now" })).rejects.toThrow("your own");
-    await expect(stranger.mutation(api.tools.remove, { toolId })).rejects.toThrow("your own");
+    await expect(
+      stranger.mutation(api.tools.update, {
+        toolId,
+        ...drill,
+        name: "Mine now",
+      }),
+    ).rejects.toThrow("your own");
+    await expect(
+      stranger.mutation(api.tools.remove, { toolId }),
+    ).rejects.toThrow("your own");
   });
 
   test("only the owner answers a request and confirms the return", async () => {
     const { owner, borrower, stranger, admin, requestLoan } = await setup();
     const loanId = await requestLoan();
     for (const u of [borrower, stranger, admin]) {
-      await expect(u.mutation(api.loans.decide, { loanId, approve: true })).rejects.toThrow("Only the owner");
+      await expect(
+        u.mutation(api.loans.decide, { loanId, approve: true }),
+      ).rejects.toThrow("Only the owner");
     }
     await owner.mutation(api.loans.decide, { loanId, approve: true });
-    await expect(borrower.mutation(api.loans.markReturned, { loanId })).rejects.toThrow("Only the owner");
+    await expect(
+      borrower.mutation(api.loans.markReturned, { loanId }),
+    ).rejects.toThrow("Only the owner");
     await owner.mutation(api.loans.markReturned, { loanId });
   });
 
   test("only the borrower cancels a request", async () => {
     const { stranger, borrower, requestLoan } = await setup();
     const loanId = await requestLoan();
-    await expect(stranger.mutation(api.loans.cancel, { loanId })).rejects.toThrow("your own");
+    await expect(
+      stranger.mutation(api.loans.cancel, { loanId }),
+    ).rejects.toThrow("your own");
     await borrower.mutation(api.loans.cancel, { loanId });
   });
 
   test("a stranger gets the same refusal whatever the status is", async () => {
     const { owner, stranger, requestLoan } = await setup();
     const loanId = await requestLoan();
-    await expect(stranger.mutation(api.loans.markReturned, { loanId })).rejects.toThrow("Only the owner of the tool can confirm the return.");
+    await expect(
+      stranger.mutation(api.loans.markReturned, { loanId }),
+    ).rejects.toThrow("Only the owner of the tool can confirm the return.");
     await owner.mutation(api.loans.decide, { loanId, approve: true });
-    await expect(stranger.mutation(api.loans.cancel, { loanId })).rejects.toThrow("You can cancel only your own requests.");
-    await expect(stranger.mutation(api.loans.decide, { loanId, approve: true })).rejects.toThrow("Only the owner of the tool can answer this request.");
+    await expect(
+      stranger.mutation(api.loans.cancel, { loanId }),
+    ).rejects.toThrow("You can cancel only your own requests.");
+    await expect(
+      stranger.mutation(api.loans.decide, { loanId, approve: true }),
+    ).rejects.toThrow("Only the owner of the tool can answer this request.");
   });
 
   test("only an admin gets member emails, newest member first", async () => {
     const { t, stranger, admin } = await setup();
-    await expect(t.query(api.users.listForAdmin, {})).rejects.toThrow("Sign in");
-    await expect(stranger.query(api.users.listForAdmin, {})).rejects.toThrow("Only admins");
-    expect((await admin.query(api.users.listForAdmin, {})).map((u) => u.email)).toEqual([
-      "ada@example.com", "sam@example.com", "ben@example.com", "olive@example.com",
+    await expect(t.query(api.users.listForAdmin, {})).rejects.toThrow(
+      "Sign in",
+    );
+    await expect(stranger.query(api.users.listForAdmin, {})).rejects.toThrow(
+      "Only admins",
+    );
+    expect(
+      (await admin.query(api.users.listForAdmin, {})).map((u) => u.email),
+    ).toEqual([
+      "ada@example.com",
+      "sam@example.com",
+      "ben@example.com",
+      "olive@example.com",
     ]);
   });
 
   test("an account without an email is refused, because no notification could reach it", async () => {
     const t = convexTest(schema, modules);
-    await expect(t.withIdentity({ name: "No Mail", subject: "nomail" }).mutation(api.users.store, {})).rejects.toThrow("no email address");
+    await expect(
+      t
+        .withIdentity({ name: "No Mail", subject: "nomail" })
+        .mutation(api.users.store, {}),
+    ).rejects.toThrow("no email address");
     expect(await t.run((ctx) => ctx.db.query("users").collect())).toEqual([]);
   });
 
@@ -127,22 +196,32 @@ describe("access rules live in Convex, not in the UI", () => {
     expect(await borrower.query(api.loans.myRequests, {})).toHaveLength(1);
     expect(await stranger.query(api.loans.incoming, {})).toEqual([]);
     expect(await stranger.query(api.loans.myRequests, {})).toEqual([]);
-    await expect(stranger.query(api.loans.listAll, {})).rejects.toThrow("Only admins");
-    await expect(stranger.query(api.automation.problems, {})).rejects.toThrow("Only admins");
+    await expect(stranger.query(api.loans.listAll, {})).rejects.toThrow(
+      "Only admins",
+    );
+    await expect(stranger.query(api.automation.problems, {})).rejects.toThrow(
+      "Only admins",
+    );
   });
 
   test("admin powers: remove any listing, see all loans, mark trusted lenders", async () => {
     const { owner, stranger, admin, toolId, requestLoan } = await setup();
     const { _id: userId } = (await owner.query(api.users.me, {}))!;
-    await expect(stranger.mutation(api.users.setTrustedLender, { userId, trusted: true })).rejects.toThrow("Only admins");
+    await expect(
+      stranger.mutation(api.users.setTrustedLender, { userId, trusted: true }),
+    ).rejects.toThrow("Only admins");
     await admin.mutation(api.users.setTrustedLender, { userId, trusted: true });
-    expect((await stranger.query(api.tools.list, {}))[0].trustedLender).toBe(true);
+    expect((await stranger.query(api.tools.list, {}))[0].trustedLender).toBe(
+      true,
+    );
     await requestLoan();
     expect(await admin.query(api.loans.listAll, {})).toHaveLength(1);
     await admin.mutation(api.tools.remove, { toolId });
     expect(await stranger.query(api.tools.list, {})).toEqual([]);
     // The open request must not stay pending on a tool that is gone.
-    expect((await admin.query(api.loans.listAll, {}))[0].status).toBe("declined");
+    expect((await admin.query(api.loans.listAll, {}))[0].status).toBe(
+      "declined",
+    );
   });
 });
 
@@ -152,7 +231,9 @@ describe("loan rules", () => {
     const first = await requestLoan();
     const second = await requestLoan(stranger);
     await owner.mutation(api.loans.decide, { loanId: first, approve: true });
-    await expect(owner.mutation(api.loans.decide, { loanId: second, approve: true })).rejects.toThrow("already booked");
+    await expect(
+      owner.mutation(api.loans.decide, { loanId: second, approve: true }),
+    ).rejects.toThrow("already booked");
     await owner.mutation(api.loans.markReturned, { loanId: first });
     await owner.mutation(api.loans.decide, { loanId: second, approve: true });
   });
@@ -161,10 +242,14 @@ describe("loan rules", () => {
     const { owner, stranger, requestLoan } = await setup();
     const loanId = await requestLoan();
     vi.setSystemTime(Date.parse("2026-12-27T00:00:00Z"));
-    await expect(owner.mutation(api.loans.decide, { loanId, approve: true })).rejects.toThrow("This request has expired.");
+    await expect(
+      owner.mutation(api.loans.decide, { loanId, approve: true }),
+    ).rejects.toThrow("This request has expired.");
     expect((await stranger.query(api.tools.list, {}))[0].available).toBe(true);
     await owner.mutation(api.loans.decide, { loanId, approve: false });
-    expect((await owner.query(api.loans.incoming, {}))[0].status).toBe("declined");
+    expect((await owner.query(api.loans.incoming, {}))[0].status).toBe(
+      "declined",
+    );
   });
 
   test("a request can be approved on its last day", async () => {
@@ -172,13 +257,20 @@ describe("loan rules", () => {
     const loanId = await requestLoan();
     vi.setSystemTime(Date.parse("2026-12-26T23:59:00Z"));
     await owner.mutation(api.loans.decide, { loanId, approve: true });
-    expect((await owner.query(api.loans.incoming, {}))[0].status).toBe("approved");
+    expect((await owner.query(api.loans.incoming, {}))[0].status).toBe(
+      "approved",
+    );
   });
 
   test("a request blocks a new one until it expires", async () => {
     const { borrower, toolId, requestLoan } = await setup();
     await requestLoan();
-    const askAgain = () => borrower.mutation(api.loans.request, { toolId, startDate: "2026-12-27", endDate: "2026-12-28" });
+    const askAgain = () =>
+      borrower.mutation(api.loans.request, {
+        toolId,
+        startDate: "2026-12-27",
+        endDate: "2026-12-28",
+      });
     vi.setSystemTime(Date.parse("2026-12-26T23:59:00Z"));
     await expect(askAgain()).rejects.toThrow("already have a pending request");
     vi.setSystemTime(Date.parse("2026-12-27T00:00:00Z"));
@@ -196,9 +288,14 @@ describe("loan rules", () => {
     };
     await owner.mutation(api.loans.decide, { loanId: first, approve: true });
     expect(await booked()).toEqual({ [first]: false, [second]: true });
-    expect((await stranger.query(api.loans.myRequests, {}))[0]).toMatchObject({ toolId, toolBooked: true });
+    expect((await stranger.query(api.loans.myRequests, {}))[0]).toMatchObject({
+      toolId,
+      toolBooked: true,
+    });
     await expect(requestLoan(borrower)).rejects.toThrow("booked right now");
-    await expect(owner.mutation(api.tools.remove, { toolId })).rejects.toThrow("This tool is booked.");
+    await expect(owner.mutation(api.tools.remove, { toolId })).rejects.toThrow(
+      "This tool is booked.",
+    );
     await owner.mutation(api.loans.markReturned, { loanId: first });
     expect(await booked()).toEqual({ [first]: false, [second]: false });
   });
@@ -207,14 +304,18 @@ describe("loan rules", () => {
     const { owner, requestLoan } = await setup();
     const loanId = await requestLoan();
     await owner.mutation(api.loans.decide, { loanId, approve: false });
-    await expect(owner.mutation(api.loans.decide, { loanId, approve: true })).rejects.toThrow("already declined");
+    await expect(
+      owner.mutation(api.loans.decide, { loanId, approve: true }),
+    ).rejects.toThrow("already declined");
   });
 
   test("an approved loan cannot be cancelled, so the tool can always be freed", async () => {
     const { owner, borrower, requestLoan } = await setup();
     const loanId = await requestLoan();
     await owner.mutation(api.loans.decide, { loanId, approve: true });
-    await expect(borrower.mutation(api.loans.cancel, { loanId })).rejects.toThrow("already approved");
+    await expect(
+      borrower.mutation(api.loans.cancel, { loanId }),
+    ).rejects.toThrow("already approved");
   });
 
   test("an approval and a refusal are reported to the borrower", async () => {
@@ -225,9 +326,15 @@ describe("loan rules", () => {
     await owner.mutation(api.loans.decide, { loanId: approved, approve: true });
     const { _id: strangerId } = (await stranger.query(api.users.me, {}))!;
     const { _id: borrowerId } = (await borrower.query(api.users.me, {}))!;
-    const events = await t.run((ctx) => ctx.db.query("automationEvents").collect());
-    expect(events.find((e) => e.loanStatus === "declined")?.recipientId).toBe(strangerId);
-    expect(events.find((e) => e.loanStatus === "approved")?.recipientId).toBe(borrowerId);
+    const events = await t.run((ctx) =>
+      ctx.db.query("automationEvents").collect(),
+    );
+    expect(events.find((e) => e.loanStatus === "declined")?.recipientId).toBe(
+      strangerId,
+    );
+    expect(events.find((e) => e.loanStatus === "approved")?.recipientId).toBe(
+      borrowerId,
+    );
   });
 
   test("a cancellation is reported to the lender, not to the person who cancelled", async () => {
@@ -235,8 +342,12 @@ describe("loan rules", () => {
     const loanId = await requestLoan();
     await borrower.mutation(api.loans.cancel, { loanId });
     const { _id: ownerId } = (await owner.query(api.users.me, {}))!;
-    const events = await t.run((ctx) => ctx.db.query("automationEvents").collect());
-    expect(events.find((e) => e.loanStatus === "cancelled")?.recipientId).toBe(ownerId);
+    const events = await t.run((ctx) =>
+      ctx.db.query("automationEvents").collect(),
+    );
+    expect(events.find((e) => e.loanStatus === "cancelled")?.recipientId).toBe(
+      ownerId,
+    );
   });
 
   test("an admin can remove a booked tool, and the lender can still close the loan", async () => {
@@ -252,7 +363,9 @@ describe("loan rules", () => {
     const loanId = await requestLoan();
     await t.run((ctx) => ctx.db.patch("tools", toolId, { removed: true }));
     await expect(requestLoan(stranger)).rejects.toThrow("no longer listed");
-    await expect(owner.mutation(api.loans.decide, { loanId, approve: true })).rejects.toThrow("no longer listed");
+    await expect(
+      owner.mutation(api.loans.decide, { loanId, approve: true }),
+    ).rejects.toThrow("no longer listed");
   });
 
   test("closed loans do not push an open loan out of the 200 rows", async () => {
@@ -260,10 +373,24 @@ describe("loan rules", () => {
     const loanId = await requestLoan();
     await owner.mutation(api.loans.decide, { loanId, approve: true });
     await t.run(async (ctx) => {
-      const { ownerId, borrowerId, startDate, endDate } = (await ctx.db.get("loans", loanId))!;
-      for (let i = 0; i < 200; i++) await ctx.db.insert("loans", { toolId, ownerId, borrowerId, startDate, endDate, status: "cancelled" });
+      const { ownerId, borrowerId, startDate, endDate } = (await ctx.db.get(
+        "loans",
+        loanId,
+      ))!;
+      for (let i = 0; i < 200; i++)
+        await ctx.db.insert("loans", {
+          toolId,
+          ownerId,
+          borrowerId,
+          startDate,
+          endDate,
+          status: "cancelled",
+        });
     });
-    for (const rows of [await owner.query(api.loans.incoming, {}), await admin.query(api.loans.listAll, {})]) {
+    for (const rows of [
+      await owner.query(api.loans.incoming, {}),
+      await admin.query(api.loans.listAll, {}),
+    ]) {
       expect(rows).toHaveLength(200);
       expect(rows.map((l) => l._id)).toContain(loanId);
     }
@@ -271,36 +398,63 @@ describe("loan rules", () => {
 
   test("names and descriptions have length limits", async () => {
     const { owner } = await setup();
-    const create = (change: Partial<typeof drill>) => owner.mutation(api.tools.create, { ...drill, ...change });
+    const create = (change: Partial<typeof drill>) =>
+      owner.mutation(api.tools.create, { ...drill, ...change });
     await expect(create({ name: " a " })).rejects.toThrow("2 to 80");
     await expect(create({ name: "a".repeat(81) })).rejects.toThrow("2 to 80");
-    await expect(create({ description: "a".repeat(501) })).rejects.toThrow("500");
+    await expect(create({ description: "a".repeat(501) })).rejects.toThrow(
+      "500",
+    );
   });
 
   test("a changed profile is taken over at the next sign-in", async () => {
     const { t, borrower } = await setup();
-    await t.withIdentity({ name: "Benjamin Smith", email: "new@example.com", subject: "Ben" }).mutation(api.users.store, {});
-    expect(await borrower.query(api.users.me, {})).toMatchObject({ name: "Benjamin Smith" });
-    expect(await t.run((ctx) => ctx.db.query("users").collect())).toHaveLength(4);
+    await t
+      .withIdentity({
+        name: "Benjamin Smith",
+        email: "new@example.com",
+        subject: "Ben",
+      })
+      .mutation(api.users.store, {});
+    expect(await borrower.query(api.users.me, {})).toMatchObject({
+      name: "Benjamin Smith",
+    });
+    expect(await t.run((ctx) => ctx.db.query("users").collect())).toHaveLength(
+      4,
+    );
   });
 
   test("own tools, repeated requests and bad date ranges are refused", async () => {
     const { owner, borrower, toolId, requestLoan } = await setup();
     await expect(requestLoan(owner)).rejects.toThrow("your own tool");
-    const ask = (startDate: string, endDate: string) => borrower.mutation(api.loans.request, { toolId, startDate, endDate });
-    await expect(ask("2026-12-26", "2026-12-25")).rejects.toThrow("on or after");
-    await expect(ask("2026-12-01", "2026-12-25")).rejects.toThrow("in the past");
+    const ask = (startDate: string, endDate: string) =>
+      borrower.mutation(api.loans.request, { toolId, startDate, endDate });
+    await expect(ask("2026-12-26", "2026-12-25")).rejects.toThrow(
+      "on or after",
+    );
+    await expect(ask("2026-12-01", "2026-12-25")).rejects.toThrow(
+      "in the past",
+    );
     // Yesterday is a valid start, because the borrower may be behind UTC, but not a valid end.
-    await expect(ask("2026-12-23", "2026-12-23")).rejects.toThrow("The end date is in the past.");
+    await expect(ask("2026-12-23", "2026-12-23")).rejects.toThrow(
+      "The end date is in the past.",
+    );
     await expect(ask("2027-02-30", "2027-03-01")).rejects.toThrow("valid");
     await expect(ask("2026-12-24", "2027-03-01")).rejects.toThrow("30 days");
     await requestLoan();
-    await expect(requestLoan()).rejects.toThrow("already have a pending request");
+    await expect(requestLoan()).rejects.toThrow(
+      "already have a pending request",
+    );
   });
 });
 
 describe("automation", () => {
-  const call = async (t: Awaited<ReturnType<typeof setup>>["t"], path: string, input: unknown, o: { secret?: string; signedPath?: string; at?: number } = {}) => {
+  const call = async (
+    t: Awaited<ReturnType<typeof setup>>["t"],
+    path: string,
+    input: unknown,
+    o: { secret?: string; signedPath?: string; at?: number } = {},
+  ) => {
     const body = JSON.stringify(input);
     const timestamp = String(Math.floor((o.at ?? Date.now()) / 1000));
     return await t.fetch(path, {
@@ -308,12 +462,25 @@ describe("automation", () => {
       body,
       headers: {
         "x-lendloop-timestamp": timestamp,
-        "x-lendloop-signature": await sign(o.secret ?? "inbound-secret", timestamp, o.signedPath ?? path, body),
+        "x-lendloop-signature": await sign(
+          o.secret ?? "inbound-secret",
+          timestamp,
+          o.signedPath ?? path,
+          body,
+        ),
       },
     });
   };
-  const eventsOf = (t: Awaited<ReturnType<typeof setup>>["t"], loanId: Id<"loans">) =>
-    t.run((ctx) => ctx.db.query("automationEvents").withIndex("by_loan", (q) => q.eq("loanId", loanId)).collect());
+  const eventsOf = (
+    t: Awaited<ReturnType<typeof setup>>["t"],
+    loanId: Id<"loans">,
+  ) =>
+    t.run((ctx) =>
+      ctx.db
+        .query("automationEvents")
+        .withIndex("by_loan", (q) => q.eq("loanId", loanId))
+        .collect(),
+    );
   async function overdueLoan() {
     const s = await setup();
     const loanId = await s.requestLoan();
@@ -324,19 +491,27 @@ describe("automation", () => {
 
   test("the signature format is fixed, because the n8n workflows build the same one", async () => {
     // printf '1700000000.loan-events.{"a":1}' | openssl dgst -sha256 -hmac test-secret
-    expect(await sign("test-secret", "1700000000", "loan-events", '{"a":1}')).toBe(
-      "334e9e9b4cdcb473dc26b7b7aecf805864fe4023cc3a06c798ba3d32023bbd16",
-    );
+    expect(
+      await sign("test-secret", "1700000000", "loan-events", '{"a":1}'),
+    ).toBe("334e9e9b4cdcb473dc26b7b7aecf805864fe4023cc3a06c798ba3d32023bbd16");
   });
 
   test("the webhook is signed and carries only what the message needs", async () => {
     const { t, requestLoan } = await setup();
     const loanId = await requestLoan();
     await runScheduled(t);
-    const [url, init] = vi.mocked(fetch).mock.calls[0] as [string, RequestInit & { headers: Record<string, string>; body: string }];
+    const [url, init] = vi.mocked(fetch).mock.calls[0] as [
+      string,
+      RequestInit & { headers: Record<string, string>; body: string },
+    ];
     expect(url).toBe("https://n8n.test/webhook");
     expect(init.headers["x-lendloop-signature"]).toBe(
-      await sign("outbound-secret", init.headers["x-lendloop-timestamp"], "loan-events", init.body),
+      await sign(
+        "outbound-secret",
+        init.headers["x-lendloop-timestamp"],
+        "loan-events",
+        init.body,
+      ),
     );
     expect(JSON.parse(init.body)).toEqual({
       key: `${loanId}:request_created:pending`,
@@ -350,14 +525,28 @@ describe("automation", () => {
   });
 
   test("a dead n8n is retried five times, then the event is visibly failed", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("down", { status: 502 })));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("down", { status: 502 })),
+    );
     const { t, admin, requestLoan } = await setup();
     const loanId = await requestLoan();
     await runScheduled(t);
     expect(fetch).toHaveBeenCalledTimes(5);
-    expect((await eventsOf(t, loanId))[0]).toMatchObject({ state: "failed", attempts: 5, error: "n8n answered 502" });
-    expect((await admin.query(api.automation.problems, {})).events).toMatchObject([
-      { kind: "request_created", loanStatus: "pending", toolName: "Hammer drill", message: "n8n answered 502" },
+    expect((await eventsOf(t, loanId))[0]).toMatchObject({
+      state: "failed",
+      attempts: 5,
+      error: "n8n answered 502",
+    });
+    expect(
+      (await admin.query(api.automation.problems, {})).events,
+    ).toMatchObject([
+      {
+        kind: "request_created",
+        loanStatus: "pending",
+        toolName: "Hammer drill",
+        message: "n8n answered 502",
+      },
     ]);
   });
 
@@ -366,7 +555,10 @@ describe("automation", () => {
     const loanId = await requestLoan();
     await runScheduled(t);
     expect(fetch).toHaveBeenCalledTimes(5);
-    expect((await eventsOf(t, loanId))[0]).toMatchObject({ state: "failed", error: "n8n did not claim the event" });
+    expect((await eventsOf(t, loanId))[0]).toMatchObject({
+      state: "failed",
+      error: "n8n did not claim the event",
+    });
   });
 
   test("a delivery that never runs is tried again, then visibly failed", async () => {
@@ -380,19 +572,27 @@ describe("automation", () => {
     });
     await runScheduled(t);
     expect(fetch).toHaveBeenCalledTimes(4);
-    expect((await eventsOf(t, loanId))[0]).toMatchObject({ state: "failed", attempts: 5 });
+    expect((await eventsOf(t, loanId))[0]).toMatchObject({
+      state: "failed",
+      attempts: 5,
+    });
   });
 
   test("a claimed event is not delivered again, and a run that goes silent is visibly failed", async () => {
     const { t, admin, requestLoan } = await setup();
     const key = `${await requestLoan()}:request_created:pending`;
-    vi.stubGlobal("fetch", vi.fn(async () => {
-      await t.mutation(internal.automation.claim, { key, runId: "run-1" });
-      return new Response("ok", { status: 202 });
-    }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        await t.mutation(internal.automation.claim, { key, runId: "run-1" });
+        return new Response("ok", { status: 202 });
+      }),
+    );
     await runScheduled(t);
     expect(fetch).toHaveBeenCalledTimes(1);
-    expect((await admin.query(api.automation.problems, {})).events).toMatchObject([{ message: "n8n did not report a result" }]);
+    expect(
+      (await admin.query(api.automation.problems, {})).events,
+    ).toMatchObject([{ message: "n8n did not report a result" }]);
   });
 
   test("a silent run for a reminder is visibly failed too", async () => {
@@ -400,40 +600,64 @@ describe("automation", () => {
     await call(t, "/n8n/overdue", { runId: "run-1" });
     await runScheduled(t);
     const { events } = await admin.query(api.automation.problems, {});
-    expect(events.find((e) => e.kind === "overdue_reminder")).toMatchObject({ message: "n8n did not report a result" });
+    expect(events.find((e) => e.kind === "overdue_reminder")).toMatchObject({
+      message: "n8n did not report a result",
+    });
   });
 
   test("bad signatures are refused: wrong secret, wrong endpoint, old timestamp, none", async () => {
     const { t } = await setup();
     const input = { runId: "1" };
-    expect((await call(t, "/n8n/overdue", input, { secret: "guess" })).status).toBe(401);
-    expect((await call(t, "/n8n/overdue", input, { signedPath: "/n8n/failures" })).status).toBe(401);
-    expect((await call(t, "/n8n/overdue", input, { at: Date.now() - 6 * 60_000 })).status).toBe(401);
-    expect((await t.fetch("/n8n/overdue", { method: "POST", body: "{}" })).status).toBe(401);
+    expect(
+      (await call(t, "/n8n/overdue", input, { secret: "guess" })).status,
+    ).toBe(401);
+    expect(
+      (await call(t, "/n8n/overdue", input, { signedPath: "/n8n/failures" }))
+        .status,
+    ).toBe(401);
+    expect(
+      (await call(t, "/n8n/overdue", input, { at: Date.now() - 6 * 60_000 }))
+        .status,
+    ).toBe(401);
+    expect(
+      (await t.fetch("/n8n/overdue", { method: "POST", body: "{}" })).status,
+    ).toBe(401);
     expect((await call(t, "/n8n/overdue", input)).status).toBe(200);
   });
 
   test("a loan is not overdue on its last day", async () => {
     const { t } = await overdueLoan();
     vi.setSystemTime(Date.parse("2026-12-26T23:00:00Z"));
-    expect(await (await call(t, "/n8n/overdue", { runId: "1" })).json()).toEqual({ reminders: [] });
+    expect(
+      await (await call(t, "/n8n/overdue", { runId: "1" })).json(),
+    ).toEqual({ reminders: [] });
   });
 
   test("one reminder per loan and day, however often runs repeat", async () => {
     const { t, loanId } = await overdueLoan();
-    const overdue = async (runId: string) => (await (await call(t, "/n8n/overdue", { runId })).json()).reminders;
+    const overdue = async (runId: string) =>
+      (await (await call(t, "/n8n/overdue", { runId })).json()).reminders;
     const [first] = await overdue("run-1");
-    expect(first).toMatchObject({ daysOverdue: 2, recipient: { firstName: "Ben" } });
+    expect(first).toMatchObject({
+      daysOverdue: 2,
+      recipient: { firstName: "Ben" },
+    });
     // Same run, lost answer: it gets the loan again. Another run at the same time does not.
     expect(await overdue("run-1")).toHaveLength(1);
     expect(await overdue("run-2")).toEqual([]);
     const done = { key: first.key, runId: "run-1", outcome: "sent" };
-    expect(await (await call(t, "/n8n/events/complete", done)).json()).toEqual({ updated: true });
-    expect(await (await call(t, "/n8n/events/complete", done)).json()).toEqual({ updated: false });
+    expect(await (await call(t, "/n8n/events/complete", done)).json()).toEqual({
+      updated: true,
+    });
+    expect(await (await call(t, "/n8n/events/complete", done)).json()).toEqual({
+      updated: false,
+    });
     // A late failure must not turn a sent reminder back into an unsent one.
     await call(t, "/n8n/events/complete", { ...done, outcome: "failed" });
     expect(await overdue("run-3")).toEqual([]);
-    const reminders = (await eventsOf(t, loanId)).filter((e) => e.kind === "overdue_reminder");
+    const reminders = (await eventsOf(t, loanId)).filter(
+      (e) => e.kind === "overdue_reminder",
+    );
     expect(reminders).toHaveLength(1);
     expect(reminders[0].state).toBe("sent");
     vi.setSystemTime(Date.parse("2026-12-29T08:00:00Z"));
@@ -443,13 +667,17 @@ describe("automation", () => {
   test("a returned tool gets no reminder", async () => {
     const { t, owner, loanId } = await overdueLoan();
     await owner.mutation(api.loans.markReturned, { loanId });
-    expect(await (await call(t, "/n8n/overdue", { runId: "1" })).json()).toEqual({ reminders: [] });
+    expect(
+      await (await call(t, "/n8n/overdue", { runId: "1" })).json(),
+    ).toEqual({ reminders: [] });
   });
 
   test("a delivery that arrives twice is sent once", async () => {
     const { t, requestLoan } = await setup();
     const key = `${await requestLoan()}:request_created:pending`;
-    const claim = async (runId: string) => (await (await call(t, "/n8n/events/claim", { key, runId })).json()).claimed;
+    const claim = async (runId: string) =>
+      (await (await call(t, "/n8n/events/claim", { key, runId })).json())
+        .claimed;
     expect(await claim("run-1")).toBe(true);
     expect(await claim("run-2")).toBe(false);
     // A crashed run frees its claim after the lease.
@@ -461,7 +689,11 @@ describe("automation", () => {
     const { t, requestLoan } = await setup();
     const key = `${await requestLoan()}:request_created:pending`;
     await call(t, "/n8n/events/claim", { key, runId: "run-1" });
-    const result = await call(t, "/n8n/events/complete", { key, runId: "run-2", outcome: "sent" });
+    const result = await call(t, "/n8n/events/complete", {
+      key,
+      runId: "run-2",
+      outcome: "sent",
+    });
     expect(await result.json()).toEqual({ updated: false });
   });
 
@@ -470,29 +702,65 @@ describe("automation", () => {
     const loanId = await requestLoan();
     const key = `${loanId}:request_created:pending`;
     await t.mutation(internal.automation.claim, { key, runId: "run-1" });
-    await t.mutation(internal.automation.deliveryFailed, { key, attempt: 0, error: "timeout" });
-    expect((await eventsOf(t, loanId))[0]).toMatchObject({ state: "sending", attempts: 0 });
+    await t.mutation(internal.automation.deliveryFailed, {
+      key,
+      attempt: 0,
+      error: "timeout",
+    });
+    expect((await eventsOf(t, loanId))[0]).toMatchObject({
+      state: "sending",
+      attempts: 0,
+    });
   });
 
   test("a signature from the future is refused", async () => {
     const { t } = await setup();
-    expect((await call(t, "/n8n/overdue", { runId: "1" }, { at: Date.now() + 6 * 60_000 })).status).toBe(401);
+    expect(
+      (
+        await call(
+          t,
+          "/n8n/overdue",
+          { runId: "1" },
+          { at: Date.now() + 6 * 60_000 },
+        )
+      ).status,
+    ).toBe(401);
   });
 
   test("a signed call with a missing field or an unknown outcome is refused", async () => {
     const { t } = await setup();
     expect((await call(t, "/n8n/events/claim", { key: "k" })).status).toBe(400);
-    expect((await call(t, "/n8n/events/complete", { key: "k", runId: "1", outcome: "SENT" })).status).toBe(400);
-    const report = { executionId: "1", workflow: "w", node: { name: "n" }, message: "boom" };
+    expect(
+      (
+        await call(t, "/n8n/events/complete", {
+          key: "k",
+          runId: "1",
+          outcome: "SENT",
+        })
+      ).status,
+    ).toBe(400);
+    const report = {
+      executionId: "1",
+      workflow: "w",
+      node: { name: "n" },
+      message: "boom",
+    };
     expect((await call(t, "/n8n/failures", report)).status).toBe(400);
   });
 
   test("a new failure with a reused execution id is still recorded", async () => {
     const { t, admin } = await setup();
-    const failure = { executionId: "1", workflow: "Loan notifications", node: "Send", message: "boom" };
+    const failure = {
+      executionId: "1",
+      workflow: "Loan notifications",
+      node: "Send",
+      message: "boom",
+    };
     await call(t, "/n8n/failures", failure);
     await call(t, "/n8n/failures", { ...failure, message: "another problem" });
-    expect((await admin.query(api.automation.problems, {})).runs).toHaveLength(2);
+    expect((await admin.query(api.automation.problems, {})).runs).toHaveLength(
+      2,
+    );
   });
 
   test("a crashed n8n run is recorded once and releases what it held", async () => {
@@ -502,7 +770,12 @@ describe("automation", () => {
     const otherLoanId = await requestLoan(stranger);
     const otherKey = `${otherLoanId}:request_created:pending`;
     await call(t, "/n8n/events/claim", { key: otherKey, runId: "78" });
-    const failure = { executionId: "77", workflow: "Loan notifications", node: "Send", message: "boom" };
+    const failure = {
+      executionId: "77",
+      workflow: "Loan notifications",
+      node: "Send",
+      message: "boom",
+    };
     await call(t, "/n8n/failures", failure);
     await call(t, "/n8n/failures", failure);
     const problems = await admin.query(api.automation.problems, {});
@@ -510,7 +783,11 @@ describe("automation", () => {
     expect(problems.events).toHaveLength(1);
     expect((await eventsOf(t, otherLoanId))[0].state).toBe("sending");
     // A crash after the result is saved must not undo it.
-    await call(t, "/n8n/events/complete", { key: otherKey, runId: "78", outcome: "sent" });
+    await call(t, "/n8n/events/complete", {
+      key: otherKey,
+      runId: "78",
+      outcome: "sent",
+    });
     await call(t, "/n8n/failures", { ...failure, executionId: "78" });
     expect((await eventsOf(t, otherLoanId))[0].state).toBe("sent");
   });
