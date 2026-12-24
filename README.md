@@ -201,7 +201,7 @@ pnpm build       # production build, needs .env.local
 
 The tests run the Convex functions in memory with `convex-test`. They need no running backend, Clerk or n8n. They do not run the n8n workflows or a browser.
 
-I tested the n8n workflows by hand against the running stack: wrong and old signatures, repeated events, n8n stopped, Convex unreachable and a failing run. On a local production build, Lighthouse (mobile, public page, median of 3 runs) gave 96 for performance and 100 for accessibility. I did not test with a screen reader or in Safari.
+I tested the n8n workflows by hand against the running stack: wrong and old signatures, repeated events, n8n stopped, Convex unreachable and a failing run. On a local production build, Lighthouse (mobile, public page, median of 3 runs) gave 95 for performance and 100 for accessibility. A scripted browser run with three signed-in users covered one loan from listing to return, and an axe scan of every page in both themes found nothing. I did not test with a screen reader or in Safari.
 
 ## What I would change for production
 
