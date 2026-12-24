@@ -10,7 +10,7 @@ export default function ToolsPage() {
   return (
     <>
       <PageHeader title="Tools" />
-      <Suspense fallback={<ListSkeleton filter />}>
+      <Suspense fallback={<ListSkeleton filter cards />}>
         <ToolBrowser />
       </Suspense>
     </>

@@ -20,8 +20,8 @@ export function useSubmit() {
       return false;
     } finally {
       setPending(false);
-      // Late enough for a closing dialog to give the focus back first.
-      setTimeout(() => restoreFocus(button), 100);
+      // After the 130ms of a closing dialog, which gives the focus back itself.
+      setTimeout(() => restoreFocus(button), 200);
     }
   }
 
@@ -30,7 +30,9 @@ export function useSubmit() {
 
 /** A disabled or removed button drops the focus to the body, which would send a keyboard user to the page top. */
 function restoreFocus(button: Element | null) {
-  if (document.activeElement && document.activeElement !== document.body) return;
+  if (document.activeElement && document.activeElement !== document.body)
+    return;
   if (button instanceof HTMLElement && button.isConnected) button.focus();
-  if (document.activeElement === document.body) document.getElementById("main")?.focus({ preventScroll: true });
+  if (document.activeElement === document.body)
+    document.getElementById("main")?.focus({ preventScroll: true });
 }

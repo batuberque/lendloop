@@ -9,30 +9,56 @@ import { LoanRow } from "@/components/loan-row";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import { formatDay, loanState, utcToday, type Loan } from "@/lib/format";
+import { useLive } from "@/lib/use-live";
 import { useSubmit } from "@/lib/use-submit";
 
 export function IncomingRequests() {
-  const loans = useQuery(api.loans.incoming);
+  const loans = useLive(useQuery(api.loans.incoming));
   if (!loans) return <ListSkeleton section />;
   if (loans.length === 0) {
-    return <EmptyState title="No requests yet. They appear here when a neighbor wants one of your tools." />;
+    return (
+      <EmptyState title="No requests yet. They appear here when a neighbor wants one of your tools." />
+    );
   }
 
   // The query returns newest first. Sorting by last day also puts the overdue loans first.
   const sections = [
-    { title: "Needs your answer", rows: loans.filter((l) => loanState(l) === "pending") },
-    { title: "Booked", rows: loans.filter((l) => l.status === "approved").sort((a, b) => a.endDate.localeCompare(b.endDate)) },
-    { title: "Past", rows: loans.filter((l) => l.status !== "approved" && loanState(l) !== "pending") },
+    {
+      title: "Needs your answer",
+      rows: loans.filter((l) => loanState(l) === "pending"),
+    },
+    {
+      title: "Booked",
+      rows: loans
+        .filter((l) => l.status === "approved")
+        .sort((a, b) => a.endDate.localeCompare(b.endDate)),
+    },
+    {
+      title: "Past",
+      rows: loans.filter(
+        (l) => l.status !== "approved" && loanState(l) !== "pending",
+      ),
+    },
   ];
 
   return (
     <>
       <div className="grid gap-10">
-        {sections.map(({ title, rows }) => rows.length > 0 && (
-          <ListSection key={title} title={title}>
-            {rows.map((loan) => <LoanRow key={loan._id} loan={loan} viewer="lender" actions={actionsFor(loan)} />)}
-          </ListSection>
-        ))}
+        {sections.map(
+          ({ title, rows }) =>
+            rows.length > 0 && (
+              <ListSection key={title} title={title}>
+                {rows.map((loan) => (
+                  <LoanRow
+                    key={loan._id}
+                    loan={loan}
+                    viewer="lender"
+                    actions={actionsFor(loan)}
+                  />
+                ))}
+              </ListSection>
+            ),
+        )}
       </div>
       <ListLimit count={loans.length} />
     </>
@@ -55,7 +81,12 @@ function AnswerActions({ loan }: { loan: Loan }) {
       {!expired && (
         <Button
           disabled={pending || loan.toolBooked}
-          onClick={() => submit(() => decide({ loanId: loan._id, approve: true }), "Request approved.")}
+          onClick={() =>
+            submit(
+              () => decide({ loanId: loan._id, approve: true }),
+              "Request approved.",
+            )
+          }
         >
           {pending ? "Approving…" : "Approve"}
         </Button>
@@ -70,9 +101,15 @@ function AnswerActions({ loan }: { loan: Loan }) {
         disabled={pending}
       />
       {!expired && !loan.toolBooked && (
-        <p className="text-muted-foreground">Approving books the tool until you mark it as returned.</p>
+        <p className="text-muted-foreground">
+          Approving books the tool until you mark it as returned.
+        </p>
       )}
-      {error && <p role="alert" className="text-destructive">{error}</p>}
+      {error && (
+        <p role="alert" className="text-destructive">
+          {error}
+        </p>
+      )}
     </>
   );
 }
@@ -87,10 +124,18 @@ function ReturnAction({ loan }: { loan: Loan }) {
   if (today >= loan.endDate) {
     return (
       <>
-        <Button variant="outline" disabled={pending} onClick={() => submit(run, "Marked as returned.")}>
+        <Button
+          variant="outline"
+          disabled={pending}
+          onClick={() => submit(run, "Marked as returned.")}
+        >
           {pending ? "Saving…" : "Mark as returned"}
         </Button>
-        {error && <p role="alert" className="text-destructive">{error}</p>}
+        {error && (
+          <p role="alert" className="text-destructive">
+            {error}
+          </p>
+        )}
       </>
     );
   }

@@ -17,13 +17,14 @@ const LINKS = [
 const ADMIN_LINK = { href: "/admin", label: "Admin" } as const;
 
 const linkClass =
-  "inline-flex min-h-9 items-center rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 pointer-coarse:min-h-11";
+  "inline-flex min-h-9 items-center rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 pointer-coarse:min-h-11 md:h-15";
 
 export function SiteHeader() {
   const pathname = usePathname();
   const me = useQuery(api.users.me);
   const incoming = useQuery(api.loans.incoming, me ? {} : "skip");
-  const waiting = incoming?.filter((loan) => loanState(loan) === "pending").length ?? 0;
+  const waiting =
+    incoming?.filter((loan) => loanState(loan) === "pending").length ?? 0;
 
   return (
     <header className="border-b">
@@ -33,32 +34,52 @@ export function SiteHeader() {
       >
         Skip to content
       </a>
-      <div className="mx-auto flex w-full max-w-page flex-wrap items-center justify-between gap-x-8 px-4 py-3 sm:px-6">
-        <Link href="/tools" className={`${linkClass} font-semibold tracking-title`}>LendLoop</Link>
-        <nav aria-label="Main" className="order-last w-full py-1 md:order-none md:w-auto md:flex-1 md:px-1">
+      <div className="mx-auto flex w-full max-w-page flex-wrap items-center justify-between gap-x-9 px-4 pt-2 pb-1 sm:px-6 md:py-0">
+        <Link
+          href="/tools"
+          transitionTypes={["nav"]}
+          className={`${linkClass} font-display text-xl font-semibold tracking-title`}
+        >
+          LendLoop
+        </Link>
+        <nav
+          aria-label="Main"
+          className="order-last w-full md:order-none md:w-auto md:flex-1"
+        >
           {/* 20rem breaks before "Incoming requests" on every phone, so the late count and Admin link move nothing above them. */}
-          <ul className="flex max-w-80 flex-wrap gap-x-5 whitespace-nowrap sm:max-w-none">
-            {(me?.role === "admin" ? [...LINKS, ADMIN_LINK] : LINKS).map(({ href, label }) => {
-              const current = pathname === href;
-              return (
+          <ul className="current-marker flex max-w-80 flex-wrap gap-x-5 whitespace-nowrap after:top-[calc(anchor(bottom)-6px)]! after:h-0.5! sm:max-w-none md:gap-x-6 md:after:top-auto! md:after:-bottom-px">
+            {(me?.role === "admin" ? [...LINKS, ADMIN_LINK] : LINKS).map(
+              ({ href, label }) => (
                 <li key={href}>
                   <Link
                     href={href}
-                    aria-current={current ? "page" : undefined}
-                    className={`${linkClass} text-sm font-medium ${current ? "underline" : "text-muted-foreground hover:text-foreground"}`}
+                    transitionTypes={["nav"]}
+                    aria-current={pathname === href ? "page" : undefined}
+                    className={`${linkClass} text-sm font-medium transition-colors ${
+                      pathname === href
+                        ? "not-supports-[anchor-name:--a]:underline"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
                   >
                     {label}
-                    {href === "/incoming" && waiting > 0 && <WaitingCount count={waiting} />}
+                    {href === "/incoming" && waiting > 0 && (
+                      <WaitingCount count={waiting} />
+                    )}
                   </Link>
                 </li>
-              );
-            })}
+              ),
+            )}
           </ul>
         </nav>
         <div className="flex min-h-9 min-w-7 items-center justify-end pointer-coarse:min-h-11 pointer-coarse:min-w-11">
           <UserButton
             // Important, because the styles of Clerk are not in a cascade layer and win over plain utilities.
-            appearance={{ elements: { userButtonTrigger: "pointer-coarse:min-h-11! pointer-coarse:min-w-11! justify-end!" } }}
+            appearance={{
+              elements: {
+                userButtonTrigger:
+                  "pointer-coarse:min-h-11! pointer-coarse:min-w-11! justify-end!",
+              },
+            }}
           />
         </div>
       </div>
@@ -70,11 +91,33 @@ export function SiteHeader() {
 function WaitingCount({ count }: { count: number }) {
   return (
     <>
-      <span aria-hidden className="ml-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-xs text-primary-foreground tabular-nums">
-        {count}
+      <span
+        aria-hidden
+        className="ml-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-xs text-primary-foreground tabular-nums"
+      >
+        {/* The length is in the key, so 9 to 10 changes at once instead of rolling back to 0. */}
+        {[...String(count)].map((digit, i, all) => (
+          <Digit key={`${all.length}-${i}`} value={Number(digit)} />
+        ))}
       </span>
-      <span className="sr-only">, {count} {count === 1 ? "needs" : "need"} your answer</span>
+      <span className="sr-only">
+        , {count} {count === 1 ? "needs" : "need"} your answer
+      </span>
     </>
+  );
+}
+
+function Digit({ value }: { value: number }) {
+  return (
+    <span className="h-4 overflow-hidden text-center leading-4 select-none">
+      <span className="digit" style={{ translate: `0 ${value * -10}%` }}>
+        {Array.from({ length: 10 }, (_, n) => (
+          <span key={n} className="block">
+            {n}
+          </span>
+        ))}
+      </span>
+    </span>
   );
 }
 
@@ -82,16 +125,25 @@ function ConnectionLine() {
   const convex = useConvex();
   // Not useConvexConnectionState: it reads the state while rendering, which opens a WebSocket on the server.
   const offline = useSyncExternalStore(
-    useCallback((notify) => convex.subscribeToConnectionState(notify), [convex]),
+    useCallback(
+      (notify) => convex.subscribeToConnectionState(notify),
+      [convex],
+    ),
     () => {
-      const { isWebSocketConnected, connectionRetries } = convex.connectionState();
+      const { isWebSocketConnected, connectionRetries } =
+        convex.connectionState();
       return !isWebSocketConnected && connectionRetries >= 2;
     },
     () => false,
   );
   return (
-    <div role="status" className="mx-auto w-full max-w-page px-4 text-sm sm:px-6">
-      {offline && <p className="pb-3">We can&apos;t reach the server. Retrying.</p>}
+    <div
+      role="status"
+      className="mx-auto w-full max-w-page px-4 text-sm sm:px-6"
+    >
+      {offline && (
+        <p className="pb-3">We can&apos;t reach the server. Retrying.</p>
+      )}
     </div>
   );
 }

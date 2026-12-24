@@ -12,7 +12,9 @@ export default function RequestsPage() {
     <>
       <PageHeader title="My requests" />
       <Suspense fallback={<ListSkeleton section />}>
-        <UserGate skeleton={<ListSkeleton section />}><MyRequests /></UserGate>
+        <UserGate skeleton={<ListSkeleton section />}>
+          <MyRequests />
+        </UserGate>
       </Suspense>
     </>
   );

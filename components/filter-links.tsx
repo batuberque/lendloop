@@ -19,24 +19,42 @@ function showCurrent(link: HTMLAnchorElement | null) {
   if (!link || !row) return;
   const pill = link.getBoundingClientRect();
   const view = row.getBoundingClientRect();
-  if (pill.left < view.left || pill.right > view.right) row.scrollLeft += pill.left - view.left - (view.width - pill.width) / 2;
+  if (pill.left < view.left || pill.right > view.right)
+    row.scrollLeft += pill.left - view.left - (view.width - pill.width) / 2;
+}
+
+/** React would wait for the motion of the last choice before it shows the next one. */
+function finishRunningTransition() {
+  (
+    document as { activeViewTransition?: ViewTransition | null }
+  ).activeViewTransition?.skipTransition();
 }
 
 export function FilterLinks({ label, param, options, current }: Props) {
   const pathname = usePathname();
   return (
     // One scrolling line, so the skeleton can keep its exact height.
-    <nav aria-label={label} className="-mx-4 mb-6 overflow-x-auto px-4 py-1 [scrollbar-width:none] sm:-mx-6 sm:px-6">
-      <ul className="flex w-max gap-1 whitespace-nowrap">
+    <nav
+      aria-label={label}
+      className="-mx-4 mb-6 overflow-x-auto px-4 py-1 [scrollbar-width:none] sm:-mx-6 sm:px-6"
+    >
+      <ul className="current-marker flex w-max gap-1 whitespace-nowrap after:rounded-full">
         {options.map((option, i) => (
           <li key={option.value}>
             <Link
               ref={option.value === current ? showCurrent : undefined}
-              href={i === 0 ? pathname : `${pathname}?${new URLSearchParams({ [param]: option.value })}`}
+              href={
+                i === 0
+                  ? pathname
+                  : `${pathname}?${new URLSearchParams({ [param]: option.value })}`
+              }
               scroll={false}
+              onClick={finishRunningTransition}
               aria-current={option.value === current ? "true" : undefined}
-              className={`inline-flex h-9 items-center rounded-full px-4 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 pointer-coarse:h-11 ${
-                option.value === current ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent"
+              className={`inline-flex h-9 items-center rounded-full px-4 text-sm font-medium transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 pointer-coarse:h-11 ${
+                option.value === current
+                  ? "text-primary-foreground not-supports-[anchor-name:--a]:bg-primary"
+                  : "text-muted-foreground hover:text-foreground"
               }`}
             >
               {option.label}

@@ -9,12 +9,18 @@ export function SignInCta() {
   if (isSignedIn) {
     return (
       <Button asChild>
-        <Link href="/tools">Browse tools</Link>
+        <Link href="/tools" transitionTypes={["nav"]}>
+          Browse tools
+        </Link>
       </Button>
     );
   }
   return (
-    <SignInButton mode="modal" forceRedirectUrl="/tools" signUpForceRedirectUrl="/tools">
+    <SignInButton
+      mode="modal"
+      forceRedirectUrl="/tools"
+      signUpForceRedirectUrl="/tools"
+    >
       <Button>Sign in to lend or borrow</Button>
     </SignInButton>
   );

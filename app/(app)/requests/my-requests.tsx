@@ -10,12 +10,13 @@ import { LoanRow } from "@/components/loan-row";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import { loanState, type Loan, type LoanState } from "@/lib/format";
+import { useLive } from "@/lib/use-live";
 
 /** The states of the "Active" section, in display order. */
 const ACTIVE: LoanState[] = ["overdue", "approved", "pending"];
 
 export function MyRequests() {
-  const loans = useQuery(api.loans.myRequests);
+  const loans = useLive(useQuery(api.loans.myRequests));
   const cancel = useMutation(api.loans.cancel);
 
   if (!loans) return <ListSkeleton section />;
@@ -23,7 +24,13 @@ export function MyRequests() {
     return (
       <EmptyState
         title="No requests yet. Find a tool to borrow."
-        action={<Button asChild><Link href="/tools">Browse tools</Link></Button>}
+        action={
+          <Button asChild>
+            <Link href="/tools" transitionTypes={["nav"]}>
+              Browse tools
+            </Link>
+          </Button>
+        }
       />
     );
   }
@@ -31,7 +38,9 @@ export function MyRequests() {
   // The server returns newest first, and the stable sort keeps that order inside each state.
   const active = loans
     .filter((loan) => ACTIVE.includes(loanState(loan)))
-    .sort((a, b) => ACTIVE.indexOf(loanState(a)) - ACTIVE.indexOf(loanState(b)));
+    .sort(
+      (a, b) => ACTIVE.indexOf(loanState(a)) - ACTIVE.indexOf(loanState(b)),
+    );
   const past = loans.filter((loan) => !ACTIVE.includes(loanState(loan)));
 
   const section = (title: string, rows: Loan[]) =>

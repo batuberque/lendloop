@@ -1,31 +1,44 @@
-"use client"
+"use client";
 
-import * as React from "react"
-import { cn } from "cn"
-import { Dialog as DialogPrimitive } from "radix-ui"
+import * as React from "react";
+import { cn } from "cn";
+import { Dialog as DialogPrimitive } from "radix-ui";
 
 function Dialog({
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Root>) {
-  return <DialogPrimitive.Root data-slot="dialog" {...props} />
+  return <DialogPrimitive.Root data-slot="dialog" {...props} />;
 }
 
 function DialogTrigger({
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Trigger>) {
-  return <DialogPrimitive.Trigger data-slot="dialog-trigger" {...props} />
+  return <DialogPrimitive.Trigger data-slot="dialog-trigger" {...props} />;
 }
 
 function DialogPortal({
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Portal>) {
-  return <DialogPrimitive.Portal data-slot="dialog-portal" {...props} />
+  return <DialogPrimitive.Portal data-slot="dialog-portal" {...props} />;
 }
 
 function DialogClose({
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Close>) {
-  return <DialogPrimitive.Close data-slot="dialog-close" {...props} />
+  return <DialogPrimitive.Close data-slot="dialog-close" {...props} />;
+}
+
+/** The box of both dialogs. While it closes it still fades, so it must not take the keyboard any more. */
+function DialogPanel(
+  props: React.ComponentProps<"div"> & { "data-state"?: string },
+) {
+  const closed = props["data-state"] === "closed";
+  // The browser takes the focus out of an inert box one frame later. A key press can be faster.
+  React.useLayoutEffect(() => {
+    if (closed && document.activeElement instanceof HTMLElement)
+      document.activeElement.blur();
+  }, [closed]);
+  return <div {...props} inert={closed} />;
 }
 
 function DialogOverlay({
@@ -35,13 +48,10 @@ function DialogOverlay({
   return (
     <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
-      className={cn(
-        "fixed inset-0 z-50 bg-scrim transition duration-150 ease-out starting:opacity-0 motion-reduce:transition-none",
-        className
-      )}
+      className={cn("fixed inset-0 z-50 dialog-motion bg-scrim", className)}
       {...props}
     />
-  )
+  );
 }
 
 function DialogContent({
@@ -55,15 +65,16 @@ function DialogContent({
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
-          "fixed top-[50%] left-[50%] z-50 grid max-h-[calc(100dvh-2rem)] w-full grid-cols-1 max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 overflow-y-auto rounded-xl bg-card p-6 transition duration-150 ease-out starting:opacity-0 motion-reduce:transition-none starting:scale-98 outline-none sm:max-w-lg",
-          className
+          "fixed top-[50%] left-[50%] z-50 grid max-h-[calc(100dvh-2rem)] w-full grid-cols-1 max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 overflow-y-auto rounded-xl bg-card p-6 dialog-motion starting:scale-97 data-[state=closed]:scale-98 motion-reduce:scale-100! outline-none sm:max-w-lg",
+          className,
         )}
         {...props}
+        asChild
       >
-        {children}
+        <DialogPanel>{children}</DialogPanel>
       </DialogPrimitive.Content>
     </DialogPortal>
-  )
+  );
 }
 
 function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
@@ -73,23 +84,20 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
       className={cn("flex flex-col gap-2", className)}
       {...props}
     />
-  )
+  );
 }
 
-function DialogFooter({
-  className,
-  ...props
-}: React.ComponentProps<"div">) {
+function DialogFooter({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="dialog-footer"
       className={cn(
-        "flex flex-col gap-2 sm:flex-row sm:justify-end",
-        className
+        "flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
+        className,
       )}
       {...props}
     />
-  )
+  );
 }
 
 function DialogTitle({
@@ -99,10 +107,13 @@ function DialogTitle({
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={cn("text-xl font-semibold tracking-title wrap-break-word", className)}
+      className={cn(
+        "text-xl font-semibold tracking-title wrap-break-word",
+        className,
+      )}
       {...props}
     />
-  )
+  );
 }
 
 function DialogDescription({
@@ -115,7 +126,7 @@ function DialogDescription({
       className={cn("wrap-break-word text-muted-foreground", className)}
       {...props}
     />
-  )
+  );
 }
 
 export {
@@ -126,7 +137,8 @@ export {
   DialogFooter,
   DialogHeader,
   DialogOverlay,
+  DialogPanel,
   DialogPortal,
   DialogTitle,
   DialogTrigger,
-}
+};

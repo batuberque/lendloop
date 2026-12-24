@@ -3,10 +3,23 @@
 import { useMutation } from "convex/react";
 import { useId, useLayoutEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogFooter, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogFooter,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
@@ -16,29 +29,52 @@ import { useSubmit } from "@/lib/use-submit";
 /** Adds a tool, or edits `tool` when it is given. */
 export function ToolFormDialog({ tool }: { tool?: Tool }) {
   const [open, setOpen] = useState(false);
+  const submission = useSubmit();
 
   // Next keeps a visited route mounted but hidden, so close the dialog when the route goes away.
   useLayoutEffect(() => () => setOpen(false), []);
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (submission.pending) return;
+        // The button stays mounted, so an old error would greet the next attempt.
+        if (next) submission.clearError();
+        setOpen(next);
+      }}
+    >
       <DialogTrigger asChild>
-        <Button variant={tool ? "outline" : "default"}>{tool ? "Edit" : "List a tool"}</Button>
+        <Button variant={tool ? "outline" : "default"}>
+          {tool ? "Edit" : "List a tool"}
+        </Button>
       </DialogTrigger>
-      {/* Mounted only while open, so the fields and the error start fresh each time. */}
-      {open && <ToolForm tool={tool} close={() => setOpen(false)} />}
+      {/* The content mounts with each opening, so the fields start fresh. */}
+      <DialogContent aria-describedby={undefined}>
+        <ToolForm
+          tool={tool}
+          submission={submission}
+          close={() => setOpen(false)}
+        />
+      </DialogContent>
     </Dialog>
   );
 }
 
-function ToolForm({ tool, close }: { tool?: Tool; close: () => void }) {
+type FormProps = {
+  tool?: Tool;
+  submission: ReturnType<typeof useSubmit>;
+  close: () => void;
+};
+
+function ToolForm({
+  tool,
+  submission: { pending, error, submit },
+  close,
+}: FormProps) {
   const create = useMutation(api.tools.create);
   const update = useMutation(api.tools.update);
-  const { pending, error, submit } = useSubmit();
   const id = useId();
-  const keepWhilePending = (e: Event) => {
-    if (pending) e.preventDefault();
-  };
 
   async function save(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -57,28 +93,52 @@ function ToolForm({ tool, close }: { tool?: Tool; close: () => void }) {
   }
 
   return (
-    <DialogContent aria-describedby={undefined} onEscapeKeyDown={keepWhilePending} onInteractOutside={keepWhilePending}>
+    <>
       <DialogTitle>{tool ? `Edit ${tool.name}` : "List a tool"}</DialogTitle>
       <form onSubmit={save} className="grid gap-5">
         <div className="grid gap-2">
           <Label htmlFor={`${id}-name`}>Name</Label>
-          <Input id={`${id}-name`} name="name" required minLength={2} maxLength={80} defaultValue={tool?.name} />
+          <Input
+            id={`${id}-name`}
+            name="name"
+            required
+            minLength={2}
+            maxLength={80}
+            defaultValue={tool?.name}
+          />
         </div>
         <div className="grid gap-2">
           <Label htmlFor={`${id}-category`}>Category</Label>
-          <NativeSelect id={`${id}-category`} name="category" defaultValue={tool?.category}>
-            {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
-              <NativeSelectOption key={value} value={value}>{label}</NativeSelectOption>
-            ))}
-          </NativeSelect>
+          <Select
+            name="category"
+            defaultValue={tool?.category ?? "power tools"}
+          >
+            <SelectTrigger id={`${id}-category`}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
         <div className="grid gap-2">
           <Label htmlFor={`${id}-condition`}>Condition</Label>
-          <NativeSelect id={`${id}-condition`} name="condition" defaultValue={tool?.condition}>
-            {Object.entries(CONDITION_LABELS).map(([value, label]) => (
-              <NativeSelectOption key={value} value={value}>{label}</NativeSelectOption>
-            ))}
-          </NativeSelect>
+          <Select name="condition" defaultValue={tool?.condition ?? "like new"}>
+            <SelectTrigger id={`${id}-condition`}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(CONDITION_LABELS).map(([value, label]) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
         <div className="grid gap-2">
           <Label htmlFor={`${id}-description`}>Description (optional)</Label>
@@ -90,19 +150,26 @@ function ToolForm({ tool, close }: { tool?: Tool; close: () => void }) {
             aria-describedby={`${id}-hint`}
           />
           <p id={`${id}-hint`} className="text-sm text-muted-foreground">
-            All members can read this. Don&apos;t add your address or phone number.
+            All members can read this. Don&apos;t add your address or phone
+            number.
           </p>
         </div>
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
         <DialogFooter>
           <DialogClose asChild>
-            <Button type="button" variant="outline" disabled={pending}>Go back</Button>
+            <Button type="button" variant="outline" disabled={pending}>
+              Go back
+            </Button>
           </DialogClose>
           <Button type="submit" disabled={pending}>
             {pending ? "Saving…" : tool ? "Save changes" : "List tool"}
           </Button>
         </DialogFooter>
       </form>
-    </DialogContent>
+    </>
   );
 }

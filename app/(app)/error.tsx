@@ -1,15 +1,18 @@
 "use client";
 
-import { EmptyState } from "@/components/empty-state";
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 
-export default function PageError({ retry }: { error: unknown; retry: () => void }) {
+export default function PageError({
+  retry,
+}: {
+  error: unknown;
+  retry: () => void;
+}) {
   return (
     <div role="alert">
-      <EmptyState
-        title={<h1>We couldn&apos;t load this page.</h1>}
-        action={<Button onClick={() => retry()}>Try again</Button>}
-      />
+      <PageHeader title="We couldn't load this page." />
+      <Button onClick={() => retry()}>Try again</Button>
     </div>
   );
 }

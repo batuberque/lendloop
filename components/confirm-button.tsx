@@ -28,7 +28,16 @@ type Props = {
   disabled?: boolean;
 };
 
-export function ConfirmButton({ label, title, text, confirmLabel, done, run, variant = "destructive", disabled }: Props) {
+export function ConfirmButton({
+  label,
+  title,
+  text,
+  confirmLabel,
+  done,
+  run,
+  variant = "destructive",
+  disabled,
+}: Props) {
   const [open, setOpen] = useState(false);
   const { pending, error, submit, clearError } = useSubmit();
 
@@ -46,14 +55,20 @@ export function ConfirmButton({ label, title, text, confirmLabel, done, run, var
       }}
     >
       <AlertDialogTrigger asChild>
-        <Button variant="outline" disabled={disabled}>{label}</Button>
+        <Button variant="outline" disabled={disabled}>
+          {label}
+        </Button>
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{text}</AlertDialogDescription>
         </AlertDialogHeader>
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending}>Go back</AlertDialogCancel>
           <Button

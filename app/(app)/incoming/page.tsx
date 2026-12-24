@@ -12,7 +12,9 @@ export default function IncomingPage() {
     <>
       <PageHeader title="Incoming requests" />
       <Suspense fallback={<ListSkeleton section />}>
-        <UserGate skeleton={<ListSkeleton section />}><IncomingRequests /></UserGate>
+        <UserGate skeleton={<ListSkeleton section />}>
+          <IncomingRequests />
+        </UserGate>
       </Suspense>
     </>
   );

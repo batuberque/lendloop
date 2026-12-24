@@ -3,22 +3,22 @@
 :root {
   color-scheme: light dark;
   --radius: 0.625rem;
-  --background: #ffffff;
-  --card: #f5f5f5;
-  --fill: #e5e5e5;
-  --foreground: #0a0a0a;
-  --muted-foreground: #525252;
-  --border: #d4d4d4;
-  --input: #737373;
-  --brand: #1d4ed8;
-  --destructive: #b91c1c;
-  --positive: #166534;
-  --warning: #854d0e;
-  --brand-tint: #dbeafe;
-  --destructive-tint: #fee2e2;
-  --positive-tint: #dcfce7;
-  --warning-tint: #fef3c7;
-  --primary-foreground: #fafafa;
+  --background: #e0e3e8;
+  --card: #f0f2f5;
+  --fill: #ced3db;
+  --foreground: #121922;
+  --muted-foreground: #464e59;
+  --border: #b8bec7;
+  --input: #6a727d;
+  --brand: #184da3;
+  --destructive: #9c1b1b;
+  --positive: #1b5831;
+  --warning: #6b430d;
+  --brand-tint: #c5dbfb;
+  --destructive-tint: #facecc;
+  --positive-tint: #bee7c8;
+  --warning-tint: #f2d9ac;
+  --primary-foreground: #f3f5f8;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -44,6 +44,7 @@
 
 @theme inline {
   --font-sans: var(--font-geist-sans);
+  --font-display: var(--font-bricolage), var(--font-geist-sans);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
@@ -53,7 +54,6 @@
   --color-primary: var(--foreground);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--fill);
-  --color-secondary-foreground: var(--foreground);
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--fill);
   --color-accent-foreground: var(--foreground);
@@ -72,6 +72,9 @@
   --container-page: 66.75rem;
   --tracking-display: -0.025em;
   --tracking-title: -0.01em;
+  --tracking-tagline: -0.035em;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-move: cubic-bezier(0.4, 0, 0.1, 1);
 }
 
 @layer base {
@@ -79,10 +82,20 @@
     @apply border-border outline-ring;
   }
   body {
-    @apply bg-background text-foreground font-sans;
+    @apply min-h-dvh bg-background text-foreground font-sans;
     font-size: 1.0625rem;
     line-height: 1.5;
     font-synthesis: none;
+  }
+  /* A short list has no scrollbar. Its space stays, so that a filter does not shift the page. */
+  html {
+    scrollbar-gutter: stable;
+    background: var(--background);
+    transition: background-color 200ms var(--ease-out);
+  }
+  /* The scrim of a dialog cannot cover that space, so the page behind it takes the mixed color. */
+  html:has(.bg-scrim[data-state="open"], .cl-modalBackdrop) {
+    background: color-mix(in srgb, rgb(4 9 18), var(--background));
   }
   a {
     text-decoration-thickness: 0.09em;
@@ -90,5 +103,189 @@
   }
   ::selection {
     @apply bg-primary text-primary-foreground;
+  }
+}
+
+@layer components {
+  /* One shape slides under the current link of a list of links. Without anchors, the link draws it itself. */
+  .current-marker {
+    position: relative;
+    isolation: isolate;
+    anchor-scope: --current;
+
+    & [aria-current] {
+      anchor-name: --current;
+    }
+    &::after {
+      content: "";
+      position: absolute;
+      z-index: -1;
+      position-anchor: --current;
+      top: anchor(top);
+      left: anchor(left);
+      width: anchor-size(width);
+      height: anchor-size(height);
+      background: var(--foreground);
+      /* Not the right edge: it depends on the width of the list, so it would jump when the window changes. */
+      transition: 220ms var(--ease-move);
+      transition-property: top, left, width;
+
+      @media (prefers-reduced-motion: reduce) {
+        transition: none;
+      }
+    }
+  }
+
+  /* A tool is lifted off its place, and settles back into it. */
+  .board-tool {
+    transition: 280ms var(--ease-out);
+    transition-property: opacity, translate, scale;
+
+    &[data-away] {
+      opacity: 0;
+      translate: 0 -8px;
+      scale: 1.08;
+      transition-duration: 200ms;
+      transition-timing-function: ease, var(--ease-out), var(--ease-out);
+      /* The lift is seen before the fade. */
+      transition-delay: 40ms, 0s, 0s;
+    }
+  }
+
+  /* The tools drop into the public board one after the other. */
+  .board-fill .board-tool {
+    animation: drop-in 300ms var(--ease-out) calc(var(--place) * 40ms) backwards;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .board-tool,
+    .board-tool[data-away] {
+      translate: none;
+      scale: none;
+    }
+    .board-fill .board-tool {
+      animation: none;
+    }
+  }
+
+  /* Of dialogs and popups. Transitions, so that they can turn around halfway. Radix waits only for an animation, so `stay` holds it. */
+  .dialog-motion {
+    transition: 200ms var(--ease-out);
+    transition-property: opacity, scale;
+    view-transition-name: match-element;
+
+    @starting-style {
+      opacity: 0;
+    }
+    &[data-state="closed"] {
+      opacity: 0;
+      /* Radix sets it inline. */
+      pointer-events: none !important;
+      transition-duration: 130ms;
+      animation: stay 130ms;
+    }
+  }
+
+  /* Radix pads the page for the scrollbar that a dialog hides, but its space is already kept. */
+  html body[data-scroll-locked] {
+    margin-right: 0 !important;
+  }
+
+  /* Radix unlocks the page when the dialog is gone. A click during the fade should work too. */
+  body:has(.dialog-motion[data-state="closed"]) {
+    pointer-events: auto !important;
+  }
+
+  /* A column of digits that rolls to the current one. */
+  .digit {
+    display: block;
+    transition: translate 260ms var(--ease-move);
+
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+    }
+  }
+}
+
+@keyframes drop-in {
+  from {
+    opacity: 0;
+    translate: 0 -10px;
+    scale: 1.1;
+  }
+}
+@keyframes stay {
+  to {
+    visibility: visible;
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes shrink-in {
+  from {
+    scale: 0.96;
+  }
+}
+@keyframes shrink-out {
+  to {
+    scale: 0.96;
+  }
+}
+
+/* Only the list items take part. The page under them stays live, so it takes clicks at any moment. */
+:root {
+  view-transition-name: none;
+}
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-group(.list-item) {
+  animation-duration: 220ms;
+  animation-timing-function: var(--ease-move);
+}
+/* The new state shows at once, without a crossfade. It is live, so a tool is seen leaving its board. */
+::view-transition-old(.list-item) {
+  animation: none;
+  opacity: 0;
+}
+::view-transition-new(.list-item) {
+  animation: none;
+  /* Items that cross each other keep the gap of the resting rows. */
+  border-radius: 14px;
+  box-shadow: 0 0 0 8px var(--background);
+}
+/* A loan on its way to another section passes over the other rows. */
+::view-transition-group(.traveller) {
+  z-index: 1;
+}
+/* No partner: the item left or is new. */
+::view-transition-old(.list-item):only-child {
+  opacity: 1;
+  animation:
+    130ms ease-out both fade-out,
+    130ms ease-out both shrink-out;
+}
+::view-transition-new(.list-item):only-child {
+  animation:
+    200ms ease-out 80ms both fade-in,
+    200ms var(--ease-out) 80ms both shrink-in;
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(.list-item) {
+    animation-duration: 0s;
+  }
+  ::view-transition-old(.list-item):only-child {
+    animation: 130ms fade-out both;
+  }
+  ::view-transition-new(.list-item):only-child {
+    animation: 130ms fade-in both;
   }
 }

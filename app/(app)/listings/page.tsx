@@ -12,8 +12,8 @@ export default function ListingsPage() {
   return (
     <>
       <PageHeader title="My listings" action={<ToolFormDialog />} />
-      <Suspense fallback={<ListSkeleton />}>
-        <UserGate>
+      <Suspense fallback={<ListSkeleton cards />}>
+        <UserGate skeleton={<ListSkeleton cards />}>
           <MyListings />
         </UserGate>
       </Suspense>

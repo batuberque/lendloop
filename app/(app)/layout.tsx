@@ -12,10 +12,19 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
     <ConvexClientProvider>
       <SiteHeader />
-      <main id="main" tabIndex={-1} className="mx-auto w-full max-w-page px-4 py-8 outline-none sm:px-6">
+      <main
+        id="main"
+        tabIndex={-1}
+        className="mx-auto w-full max-w-page px-4 py-8 outline-none sm:px-6"
+      >
         {children}
       </main>
-      <Toaster theme="system" style={toastColors} toastOptions={{ style: { boxShadow: "none" } }} />
+      <Toaster
+        theme="system"
+        className="[view-transition-name:toaster]"
+        style={toastColors}
+        toastOptions={{ style: { boxShadow: "none" } }}
+      />
     </ConvexClientProvider>
   );
 }

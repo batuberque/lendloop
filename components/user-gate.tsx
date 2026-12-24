@@ -1,7 +1,13 @@
 "use client";
 
 import { RedirectToSignIn, SignOutButton, useAuth } from "@clerk/nextjs";
-import { Authenticated, AuthLoading, Unauthenticated, useMutation, useQuery } from "convex/react";
+import {
+  Authenticated,
+  AuthLoading,
+  Unauthenticated,
+  useMutation,
+  useQuery,
+} from "convex/react";
 import { useEffect, useState } from "react";
 import { api } from "@/convex/_generated/api";
 import { errorMessage } from "@/lib/format";
@@ -16,8 +22,12 @@ export function UserGate({ children, skeleton = <ListSkeleton /> }: Props) {
   return (
     <>
       <AuthLoading>{skeleton}</AuthLoading>
-      <Unauthenticated><NoConvexUser skeleton={skeleton} /></Unauthenticated>
-      <Authenticated><WithUserRow skeleton={skeleton}>{children}</WithUserRow></Authenticated>
+      <Unauthenticated>
+        <NoConvexUser skeleton={skeleton} />
+      </Unauthenticated>
+      <Authenticated>
+        <WithUserRow skeleton={skeleton}>{children}</WithUserRow>
+      </Authenticated>
     </>
   );
 }
@@ -26,7 +36,11 @@ function NoConvexUser({ skeleton }: { skeleton: React.ReactNode }) {
   const { isLoaded, isSignedIn } = useAuth();
   if (!isLoaded) return skeleton;
   // A redirect for a signed-in Clerk user could loop, for example with a wrong issuer setting.
-  return isSignedIn ? <AccountProblem title="We couldn't verify your sign-in." /> : <RedirectToSignIn />;
+  return isSignedIn ? (
+    <AccountProblem title="We couldn't verify your sign-in." />
+  ) : (
+    <RedirectToSignIn />
+  );
 }
 
 function WithUserRow({ children, skeleton }: Props) {
@@ -39,14 +53,25 @@ function WithUserRow({ children, skeleton }: Props) {
   }, [store]);
 
   if (me) return children;
-  if (error) return <AccountProblem title="We couldn't set up your account." text={error} />;
+  if (error)
+    return (
+      <AccountProblem title="We couldn't set up your account." text={error} />
+    );
   return skeleton;
 }
 
 function AccountProblem({ title, text }: { title: string; text?: string }) {
   return (
     <div role="alert">
-      <EmptyState title={title} text={text} action={<SignOutButton><Button variant="outline">Sign out</Button></SignOutButton>} />
+      <EmptyState
+        title={title}
+        text={text}
+        action={
+          <SignOutButton>
+            <Button variant="outline">Sign out</Button>
+          </SignOutButton>
+        }
+      />
     </div>
   );
 }

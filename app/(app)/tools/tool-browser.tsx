@@ -6,29 +6,42 @@ import { useSearchParams } from "next/navigation";
 import { useLayoutEffect, useState } from "react";
 import { EmptyState } from "@/components/empty-state";
 import { FilterLinks } from "@/components/filter-links";
-import { ListLimit } from "@/components/list";
+import { ListLimit, ToolGrid } from "@/components/list";
 import { ListSkeleton } from "@/components/list-skeleton";
-import { ToolRow } from "@/components/tool-row";
+import { ToolCard } from "@/components/tool-card";
 import { Button } from "@/components/ui/button";
 import { UserGate } from "@/components/user-gate";
 import { api } from "@/convex/_generated/api";
 import { CATEGORY_LABELS, loanState, type Tool } from "@/lib/format";
+import { useLive } from "@/lib/use-live";
+import { useToolOrder } from "@/lib/use-tool-order";
 import { RequestDialog } from "./request-dialog";
 
 type Category = keyof typeof CATEGORY_LABELS;
 
 const OPTIONS = [
   { value: "all", label: "All" },
-  ...Object.entries(CATEGORY_LABELS).map(([value, label]) => ({ value, label })),
+  ...Object.entries(CATEGORY_LABELS).map(([value, label]) => ({
+    value,
+    label,
+  })),
 ];
 
 export function ToolBrowser() {
   const param = useSearchParams().get("category");
-  const category = param && Object.hasOwn(CATEGORY_LABELS, param) ? (param as Category) : undefined;
+  const category =
+    param && Object.hasOwn(CATEGORY_LABELS, param)
+      ? (param as Category)
+      : undefined;
   return (
     <>
-      <FilterLinks label="Category" param="category" options={OPTIONS} current={category ?? "all"} />
-      <UserGate>
+      <FilterLinks
+        label="Category"
+        param="category"
+        options={OPTIONS}
+        current={category ?? "all"}
+      />
+      <UserGate skeleton={<ListSkeleton cards />}>
         <ToolList category={category} />
       </UserGate>
     </>
@@ -36,17 +49,24 @@ export function ToolBrowser() {
 }
 
 function ToolList({ category }: { category?: Category }) {
-  const tools = useQuery(api.tools.list, { category });
-  const requests = useQuery(api.loans.myRequests);
+  const result = useQuery(api.tools.list, { category });
+  const tools = useToolOrder(useLive(result));
+  const requests = useLive(useQuery(api.loans.myRequests));
 
-  if (!tools || !requests) return <ListSkeleton />;
+  // An empty list of the category before says nothing about this one.
+  if (!tools || !requests || (!result && tools.length === 0))
+    return <ListSkeleton cards />;
 
   if (tools.length === 0) {
     return category ? (
       <EmptyState
         title={`No tools in ${CATEGORY_LABELS[category]} yet.`}
         action={
-          <Link href="/tools" scroll={false} className="inline-flex items-center text-sm text-brand underline focus-visible:outline-2 focus-visible:outline-offset-2 pointer-coarse:min-h-11">
+          <Link
+            href="/tools"
+            scroll={false}
+            className="inline-flex items-center text-sm text-brand underline focus-visible:outline-2 focus-visible:outline-offset-2 pointer-coarse:min-h-11"
+          >
             Show all tools
           </Link>
         }
@@ -54,23 +74,34 @@ function ToolList({ category }: { category?: Category }) {
     ) : (
       <EmptyState
         title="No tools yet. List the first one."
-        action={<Button asChild><Link href="/listings">List a tool</Link></Button>}
+        action={
+          <Button asChild>
+            <Link href="/listings" transitionTypes={["nav"]}>
+              List a tool
+            </Link>
+          </Button>
+        }
       />
     );
   }
 
-  const requested = new Set(requests.filter((loan) => loanState(loan) === "pending").map((loan) => loan.toolId));
+  const requested = new Set(
+    requests
+      .filter((loan) => loanState(loan) === "pending")
+      .map((loan) => loan.toolId),
+  );
 
   return (
     <>
-      <ul className="grid gap-2">
-        {/* The sort is stable, so each group keeps the server order. */}
-        {[...tools]
-          .sort((a, b) => Number(b.available) - Number(a.available))
-          .map((tool) => (
-            <ToolItem key={tool._id} tool={tool} requested={requested.has(tool._id)} />
-          ))}
-      </ul>
+      <ToolGrid>
+        {tools.map((tool) => (
+          <ToolItem
+            key={tool._id}
+            tool={tool}
+            requested={requested.has(tool._id)}
+          />
+        ))}
+      </ToolGrid>
       <ListLimit count={tools.length} />
     </>
   );
@@ -88,7 +119,11 @@ function ToolItem({ tool, requested }: { tool: Tool; requested: boolean }) {
       if (!tool.available) return undefined;
       if (requested) {
         return (
-          <Link href="/requests" className="inline-flex items-center font-medium text-brand underline focus-visible:outline-2 focus-visible:outline-offset-2 pointer-coarse:min-h-11">
+          <Link
+            href="/requests"
+            transitionTypes={["nav"]}
+            className="inline-flex items-center font-medium text-brand underline focus-visible:outline-2 focus-visible:outline-offset-2 pointer-coarse:min-h-11"
+          >
             View request
           </Link>
         );
@@ -97,5 +132,5 @@ function ToolItem({ tool, requested }: { tool: Tool; requested: boolean }) {
     return <RequestDialog tool={tool} open={open} onOpenChange={setOpen} />;
   }
 
-  return <ToolRow tool={tool} action={action()} />;
+  return <ToolCard tool={tool} action={action()} />;
 }

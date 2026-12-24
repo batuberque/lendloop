@@ -3,34 +3,46 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { EmptyState } from "@/components/empty-state";
 import { ListLimit } from "@/components/list";
-import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/convex/_generated/api";
-import { CATEGORY_LABELS } from "@/lib/format";
+import { LazyToolField } from "./lazy-tool-field";
+import { PublicBoard, PublicBoardSkeleton } from "./public-board";
 import { SignInCta } from "./sign-in-cta";
-
-const gridClass = "grid gap-2 sm:grid-cols-2";
 
 export default function Home() {
   return (
     <div className="mx-auto w-full max-w-page px-4 sm:px-6">
-      <header className="py-3">
-        <p className="font-semibold tracking-title">LendLoop</p>
+      <header className="py-4">
+        <p className="font-display text-xl font-semibold tracking-title">
+          LendLoop
+        </p>
       </header>
       <main>
-        <div className="flex flex-col items-start gap-6 py-16 sm:py-20">
-          <h1 className="text-3xl font-semibold tracking-display text-balance sm:text-5xl sm:leading-[1.1]">
-            {/* inline-block, so a phone breaks between the sentences and not inside one. */}
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 gap-y-6 pt-10 pb-12 min-[68rem]:grid-rows-[1fr_auto_1fr] min-[68rem]:pt-8">
+          <h1 className="col-span-2 self-end font-display text-[clamp(1.75rem,8.6vw,4rem)] leading-[1.05] font-semibold tracking-tagline text-balance min-[68rem]:col-span-1">
+            {/* The size keeps each sentence on one line, from 320px up. */}
             <span className="inline-block">Borrow what you need.</span>{" "}
-            <span className="inline-block">Lend what you don&apos;t.</span>
+            <span className="inline-block">Lend what you don&rsquo;t.</span>
           </h1>
-          <p className="max-w-[65ch] text-xl leading-[1.4] text-pretty text-muted-foreground">
-            LendLoop is a tool board for your neighborhood. Find a drill for the weekend, or lend the one in your garage.
+          <p className="col-span-2 max-w-[40ch] text-lg leading-[1.45] text-pretty text-muted-foreground md:col-span-1">
+            LendLoop is a tool board for your neighborhood. Find a drill for the
+            weekend, or lend the one in your garage.
           </p>
-          <SignInCta />
+          <div className="col-start-1">
+            <SignInCta />
+          </div>
+          {/* Has its size before the drawing loads, so that nothing moves. */}
+          <div className="relative col-start-2 size-32 md:row-span-2 md:row-start-2 md:size-52 min-[68rem]:row-span-3 min-[68rem]:row-start-1 min-[68rem]:size-88">
+            <LazyToolField />
+          </div>
         </div>
         <section aria-labelledby="available" className="pb-10">
-          <h2 id="available" className="mb-6 text-xl font-semibold tracking-title">Available now</h2>
-          <Suspense fallback={<TileSkeleton />}>
+          <h2
+            id="available"
+            className="mb-4 text-xl font-semibold tracking-title"
+          >
+            Available now
+          </h2>
+          <Suspense fallback={<PublicBoardSkeleton />}>
             <AvailableTools />
           </Suspense>
         </section>
@@ -42,10 +54,12 @@ export default function Home() {
 async function AvailableTools() {
   // The Convex client uses a random number, so the fetch cannot be prerendered.
   await connection();
-  const tools = await fetchQuery(api.tools.listPublic, {}).catch((error: unknown) => {
-    console.error(error);
-    return null;
-  });
+  const tools = await fetchQuery(api.tools.listPublic, {}).catch(
+    (error: unknown) => {
+      console.error(error);
+      return null;
+    },
+  );
 
   if (!tools) {
     return (
@@ -54,7 +68,10 @@ async function AvailableTools() {
         action={
           // A full page load, so the retry is sure to fetch again.
           // eslint-disable-next-line @next/next/no-html-link-for-pages
-          <a href="/" className="text-sm font-medium text-brand underline focus-visible:outline-2 focus-visible:outline-offset-2">
+          <a
+            href="/"
+            className="text-sm font-medium text-brand underline focus-visible:outline-2 focus-visible:outline-offset-2"
+          >
             Try again
           </a>
         }
@@ -62,36 +79,14 @@ async function AvailableTools() {
     );
   }
   if (tools.length === 0) {
-    return <EmptyState title="Nothing to borrow right now. You can lend a tool of your own." />;
+    return (
+      <EmptyState title="Nothing to borrow right now. You can lend a tool of your own." />
+    );
   }
   return (
     <>
-      <ul className={gridClass}>
-        {tools.map((tool, i) => (
-          <li key={i} className="flex min-w-0 items-baseline justify-between gap-3 rounded-xl bg-card p-4">
-            <span className="min-w-0 font-medium wrap-break-word">{tool.name}</span>
-            <span className="shrink-0 text-sm text-muted-foreground">{CATEGORY_LABELS[tool.category]}</span>
-          </li>
-        ))}
-      </ul>
+      <PublicBoard tools={tools} />
       <ListLimit count={tools.length} />
     </>
-  );
-}
-
-// ListSkeleton has the shape of the signed-in rows, not of these one-line tiles.
-function TileSkeleton() {
-  return (
-    <div>
-      <span className="sr-only">Loading</span>
-      <div aria-hidden className={gridClass}>
-        {Array.from({ length: 5 }, (_, i) => (
-          <div key={i} className="flex items-center justify-between gap-3 rounded-xl bg-card p-4">
-            <div className="flex h-[1.59375rem] items-center"><Skeleton className="h-4 w-32" /></div>
-            <Skeleton className="h-3 w-16" />
-          </div>
-        ))}
-      </div>
-    </div>
   );
 }
