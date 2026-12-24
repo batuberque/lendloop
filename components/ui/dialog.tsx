@@ -59,15 +59,21 @@ function DialogContent({
   children,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content>) {
+  const panel = React.useRef<HTMLDivElement>(null);
   return (
     <DialogPortal data-slot="dialog-portal">
       <DialogOverlay />
       <DialogPrimitive.Content
+        ref={panel}
         data-slot="dialog-content"
         className={cn(
           "fixed top-[50%] left-[50%] z-50 grid max-h-[calc(100dvh-2rem)] w-full grid-cols-1 max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 overflow-y-auto rounded-xl bg-card p-6 dialog-motion starting:scale-97 data-[state=closed]:scale-98 motion-reduce:scale-100! outline-none sm:max-w-lg",
           className,
         )}
+        // The click that opens the dialog, or the second one of a double click, must not close it again.
+        onPointerDownOutside={(event) => {
+          if (panel.current?.getAnimations().length) event.preventDefault();
+        }}
         {...props}
         asChild
       >

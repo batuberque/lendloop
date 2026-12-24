@@ -26,14 +26,16 @@ export function MemberRow({
           <Button
             variant="outline"
             disabled={pending}
-            onClick={() =>
+            onClick={(e) => {
+              // The second click of a double click would undo the first one.
+              if (e.detail > 1) return;
               submit(
                 () => setTrusted({ userId, trusted: !trustedLender }),
                 trustedLender
                   ? `${name} is no longer a Trusted Lender.`
                   : `${name} is a Trusted Lender.`,
-              )
-            }
+              );
+            }}
           >
             {pending
               ? "Saving…"

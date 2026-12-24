@@ -3,8 +3,13 @@ import { ViewTransition } from "react";
 /**
  * The view transition class of everything that enters, leaves or moves in a list, see `globals.css`.
  * A change of page has the type "nav", and a whole list that arrives at once must not move.
+ * A click on a filter has the type "filter". The new list comes in a later render, which has the motion.
  */
-export const LIST_ITEM_MOTION = { nav: "none", default: "list-item" };
+export const LIST_ITEM_MOTION = {
+  nav: "none",
+  filter: "none",
+  default: "list-item",
+};
 
 /** The grid of `ToolCard`. */
 export function ToolGrid({ children }: { children: React.ReactNode }) {

@@ -49,6 +49,7 @@ export function FilterLinks({ label, param, options, current }: Props) {
                   : `${pathname}?${new URLSearchParams({ [param]: option.value })}`
               }
               scroll={false}
+              transitionTypes={["filter"]}
               onClick={finishRunningTransition}
               aria-current={option.value === current ? "true" : undefined}
               className={`inline-flex h-9 items-center rounded-full px-4 text-sm font-medium transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 pointer-coarse:h-11 ${

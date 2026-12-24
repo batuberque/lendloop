@@ -33,9 +33,9 @@ export function ToolCard({
         </div>
         {tool.description && <Description text={tool.description} />}
         {(tool.ownerName || action) && (
-          <div className="col-span-2 mt-auto flex items-end justify-between gap-3 px-2.5 pt-4 pb-2.5 text-sm">
+          <div className="col-span-2 mt-auto flex flex-wrap items-end justify-between gap-3 px-2.5 pt-4 pb-2.5 text-sm">
             {tool.ownerName && (
-              <div className="grid min-h-9 min-w-0 content-center gap-1 text-muted-foreground">
+              <div className="grid min-h-9 min-w-0 grid-cols-1 content-center gap-1 text-muted-foreground">
                 <span className="wrap-break-word">From {tool.ownerName}</span>
                 {tool.trustedLender && <TrustedBadge />}
               </div>
