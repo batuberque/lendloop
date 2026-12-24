@@ -1,5 +1,5 @@
 import { ConvexError, v } from "convex/values";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { enqueue } from "./automation";
 import { requireAdmin, requireUser } from "./lib/auth";
@@ -8,11 +8,19 @@ import { assertLoanRange, isoDay } from "./lib/dates";
 const LIMIT = 200;
 
 /** Every status change goes through here, so no change can miss its notification. */
-export async function changeStatus(ctx: MutationCtx, loan: Doc<"loans">, status: Doc<"loans">["status"]) {
-  await ctx.db.patch(loan._id, { status });
+async function changeStatus(ctx: MutationCtx, loan: Doc<"loans">, status: Doc<"loans">["status"]) {
+  await ctx.db.patch("loans", loan._id, { status });
   // The person who did not make the change gets the message.
   const recipientId = status === "cancelled" ? loan.ownerId : loan.borrowerId;
   await enqueue(ctx, { loanId: loan._id, kind: "status_changed", loanStatus: status, recipientId });
+}
+
+export async function declinePending(ctx: MutationCtx, toolId: Id<"tools">) {
+  const pending = await ctx.db
+    .query("loans")
+    .withIndex("by_tool_status", (q) => q.eq("toolId", toolId).eq("status", "pending"))
+    .collect();
+  for (const loan of pending) await changeStatus(ctx, loan, "declined");
 }
 
 export const request = mutation({
@@ -20,7 +28,7 @@ export const request = mutation({
   returns: v.id("loans"),
   handler: async (ctx, { toolId, startDate, endDate }) => {
     const me = await requireUser(ctx);
-    const tool = await ctx.db.get(toolId);
+    const tool = await ctx.db.get("tools", toolId);
     if (!tool || tool.removed) throw new ConvexError("This tool is no longer listed.");
     if (tool.ownerId === me._id) throw new ConvexError("This is your own tool.");
     if (tool.activeLoanId) throw new ConvexError("This tool is booked right now.");
@@ -49,7 +57,7 @@ async function getOwnLoan(
   expected: Doc<"loans">["status"],
 ) {
   const me = await requireUser(ctx);
-  const loan = await ctx.db.get(loanId);
+  const loan = await ctx.db.get("loans", loanId);
   if (!loan) throw new ConvexError("This request does not exist.");
   if (loan[side] !== me._id) throw new ConvexError(refusal);
   if (loan.status !== expected) throw new ConvexError(`This request is already ${loan.status}.`);
@@ -63,10 +71,10 @@ export const decide = mutation({
     const loan = await getOwnLoan(ctx, loanId, "ownerId", "Only the owner of the tool can answer this request.", "pending");
     if (approve) {
       if (loan.endDate < isoDay(Date.now())) throw new ConvexError("This request has expired.");
-      const tool = await ctx.db.get(loan.toolId);
+      const tool = await ctx.db.get("tools", loan.toolId);
       if (!tool || tool.removed) throw new ConvexError("This tool is no longer listed.");
       if (tool.activeLoanId) throw new ConvexError("This tool is already booked for someone else.");
-      await ctx.db.patch(tool._id, { activeLoanId: loanId });
+      await ctx.db.patch("tools", tool._id, { activeLoanId: loanId });
     }
     await changeStatus(ctx, loan, approve ? "approved" : "declined");
     return null;
@@ -89,7 +97,7 @@ export const markReturned = mutation({
   returns: v.null(),
   handler: async (ctx, { loanId }) => {
     const loan = await getOwnLoan(ctx, loanId, "ownerId", "Only the owner of the tool can confirm the return.", "approved");
-    await ctx.db.patch(loan.toolId, { activeLoanId: undefined });
+    await ctx.db.patch("tools", loan.toolId, { activeLoanId: undefined });
     await changeStatus(ctx, loan, "returned");
     return null;
   },
@@ -97,9 +105,9 @@ export const markReturned = mutation({
 
 async function present(ctx: QueryCtx, loan: Doc<"loans">) {
   const [tool, owner, borrower, events] = await Promise.all([
-    ctx.db.get(loan.toolId),
-    ctx.db.get(loan.ownerId),
-    ctx.db.get(loan.borrowerId),
+    ctx.db.get("tools", loan.toolId),
+    ctx.db.get("users", loan.ownerId),
+    ctx.db.get("users", loan.borrowerId),
     ctx.db.query("automationEvents").withIndex("by_loan", (q) => q.eq("loanId", loan._id)).order("desc").take(3),
   ]);
   return {

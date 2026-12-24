@@ -147,11 +147,11 @@ The overdue workflow is pulled instead of pushed. n8n calls `/n8n/overdue`, and 
 
 ### Retries and failures
 
-- Convex tries a delivery 5 times, with waits of 10, 40, 160 and 640 seconds. A try fails when n8n is unreachable (10 second timeout), answers with an error, or accepts the event and does not claim it within 60 seconds. After the fifth failure the row is `failed`.
+- Convex tries a delivery 5 times, with waits of 10, 40, 160 and 640 seconds. A try fails when n8n is unreachable (10 second timeout), answers with an error, or does not claim the event within 60 seconds after the try started. The mutation that schedules a try also schedules this check, so a try that is lost in a Convex restart is repeated too. After the fifth failure the row is `failed`.
 - The n8n call into Convex is tried 3 times, 2 seconds apart.
 - A claim lasts 15 minutes. If a run reports nothing in that time, the row becomes `failed`.
 - A failed n8n run triggers **LendLoop: automation errors**, which calls `/n8n/failures`. Convex stores the failure and marks the rows of that run as `failed`. If Convex is the part that is down, this report is lost and the 15 minute limit covers the claimed rows.
-- The admin sees two lists under **Admin**, **Automation**: **Failed n8n runs** (time, workflow, node, error) and **Failed notifications** (time, notice, tool, error). Each shows the latest 20. The second list also has events that are still `queued` after 15 minutes, because a Convex restart in the middle of a delivery ends its retries. An open page shows such an event after a reload or the next data change. Members see **not delivered** in the activity of the loan.
+- The admin sees two lists under **Admin**, **Automation**: **Failed n8n runs** (time, workflow, node, error) and **Failed notifications** (time, notice, tool, error). Each shows the latest 20. Members see **not delivered** in the activity of the loan.
 - There is no resend button. A loan notice that failed after it was claimed is not sent again. An overdue loan gets a new reminder the next day.
 
 ## Security and data minimization
@@ -210,7 +210,7 @@ I tested the n8n workflows by hand against the running stack: wrong and old sign
 - **Rate limits:** on requests, listings and the signed HTTP endpoints.
 - **Pagination:** `usePaginatedQuery` instead of the 200-row caps, and a cursor loop in the overdue job.
 - **Notifications:** a real email provider in place of the mock node, with its message id as an idempotency key, bounce handling, an opt-out and a resend button for admins.
-- **Monitoring:** alerts on failed events, on stuck `queued` rows and on a missing daily run, plus error tracking for the app.
+- **Monitoring:** alerts on failed events and on a missing daily run, plus error tracking for the app.
 - **Retention:** delete old `automationEvents` and `automationFailures` on a schedule, and prune n8n execution data.
 - **Account deletion:** a Clerk webhook that removes or anonymizes the user's row and listings.
 - **CSP:** nonces instead of `'unsafe-inline'`, and accept dynamic rendering for that.

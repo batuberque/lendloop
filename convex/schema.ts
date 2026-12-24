@@ -26,7 +26,7 @@ export default defineSchema({
   users: defineTable({
     tokenIdentifier: v.string(),
     name: v.string(),
-    email: v.optional(v.string()),
+    email: v.string(),
     role: v.union(v.literal("admin"), v.literal("user")),
     trustedLender: v.boolean(),
   })
@@ -80,7 +80,8 @@ export default defineSchema({
   })
     .index("by_key", ["key"])
     .index("by_loan", ["loanId"])
-    .index("by_state", ["state"]),
+    .index("by_state", ["state"])
+    .index("by_run", ["runId", "state"]),
 
   // Written by the n8n error workflow, shown to admins.
   automationFailures: defineTable({

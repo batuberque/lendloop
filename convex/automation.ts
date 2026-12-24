@@ -6,12 +6,18 @@ import { requireAdmin } from "./lib/auth";
 import { daysBetween, isoDay } from "./lib/dates";
 import { sign } from "./lib/signature";
 
+// Who changes the state of an event:
+//   new             -> queued   enqueue
+//   queued          -> queued   deliveryFailed, which counts the try and schedules the next one
+//   queued          -> failed   deliveryFailed, after the last try
+//   queued, failed  -> sending  claim. For reminders claimOverdue, which also creates the row
+//   sending         -> sent     complete
+//   sending         -> failed   complete (reported by n8n or by expireClaim), recordFailure
+
 const MAX_ATTEMPTS = 5;
-// Longer than the three tries of the n8n claim call.
+// Longer than the webhook call (10 s) and the three tries of the n8n claim call (34 s) together.
 const CLAIM_WAIT_MS = 60 * 1000;
 const CLAIM_LEASE_MS = 15 * 60 * 1000;
-// Longer than any gap between two delivery attempts (640 s, the request and the claim wait).
-const STUCK_AFTER_MS = 15 * 60 * 1000;
 const WEBHOOK_SCOPE = "loan-events";
 
 type NewEvent = Pick<Doc<"automationEvents">, "loanId" | "kind" | "loanStatus" | "recipientId">;
@@ -21,7 +27,15 @@ export async function enqueue(ctx: MutationCtx, event: NewEvent) {
   // A loan enters each status once, so this key is unique per real change.
   const key = `${event.loanId}:${event.kind}:${event.loanStatus}`;
   await ctx.db.insert("automationEvents", { ...event, key, state: "queued", attempts: 0, updatedAt: Date.now() });
-  await ctx.scheduler.runAfter(0, internal.automation.deliver, { key });
+  await scheduleDelivery(ctx, key, 0, 0);
+}
+
+/** Convex runs a scheduled action at most once but a mutation exactly once, so the check is scheduled here and not in `deliver`. */
+async function scheduleDelivery(ctx: MutationCtx, key: string, attempt: number, delayMs: number) {
+  await ctx.scheduler.runAfter(delayMs, internal.automation.deliver, { key, attempt });
+  await ctx.scheduler.runAfter(delayMs + CLAIM_WAIT_MS, internal.automation.deliveryFailed, {
+    key, attempt, error: "n8n did not claim the event",
+  });
 }
 
 const byKey = (ctx: QueryCtx, key: string) =>
@@ -29,8 +43,8 @@ const byKey = (ctx: QueryCtx, key: string) =>
 
 /** The only data that leaves Convex. No ids of people, no last names, no description. */
 async function toMessage(ctx: QueryCtx, event: Pick<Doc<"automationEvents">, "key" | "kind" | "loanStatus" | "loanId" | "recipientId">) {
-  const loan = await ctx.db.get(event.loanId);
-  const [tool, recipient] = await Promise.all([loan && ctx.db.get(loan.toolId), ctx.db.get(event.recipientId)]);
+  const loan = await ctx.db.get("loans", event.loanId);
+  const [tool, recipient] = await Promise.all([loan && ctx.db.get("tools", loan.toolId), ctx.db.get("users", event.recipientId)]);
   if (!loan || !tool || !recipient) return null;
   return {
     key: event.key,
@@ -39,7 +53,7 @@ async function toMessage(ctx: QueryCtx, event: Pick<Doc<"automationEvents">, "ke
     toolName: tool.name,
     startDate: loan.startDate,
     endDate: loan.endDate,
-    recipient: { firstName: recipient.name.split(" ")[0], email: recipient.email ?? null },
+    recipient: { firstName: recipient.name.split(" ")[0], email: recipient.email },
   };
 }
 
@@ -52,9 +66,9 @@ export const getMessage = internalQuery({
 });
 
 export const deliver = internalAction({
-  args: { key: v.string() },
+  args: { key: v.string(), attempt: v.number() },
   returns: v.null(),
-  handler: async (ctx, { key }) => {
+  handler: async (ctx, { key, attempt }) => {
     const message = await ctx.runQuery(internal.automation.getMessage, { key });
     if (!message) return null;
     let error: string;
@@ -74,36 +88,33 @@ export const deliver = internalAction({
         body,
         signal: AbortSignal.timeout(10_000),
       });
-      if (response.ok) {
-        // Accepted is not claimed: n8n may lose the event before the claim. Does nothing once the event is claimed.
-        await ctx.scheduler.runAfter(CLAIM_WAIT_MS, internal.automation.deliveryFailed, {
-          key, error: "n8n accepted the event but did not claim it",
-        });
-        return null;
-      }
+      // Accepted is not claimed: n8n may lose the event before the claim. The scheduled check covers that.
+      if (response.ok) return null;
       error = `n8n answered ${response.status}`;
     } catch (e) {
       error = e instanceof Error ? e.message : "Unknown delivery error";
     }
-    await ctx.runMutation(internal.automation.deliveryFailed, { key, error });
+    await ctx.runMutation(internal.automation.deliveryFailed, { key, attempt, error });
     return null;
   },
 });
 
 export const deliveryFailed = internalMutation({
-  args: { key: v.string(), error: v.string() },
+  args: { key: v.string(), attempt: v.number(), error: v.string() },
   returns: v.null(),
-  handler: async (ctx, { key, error }) => {
+  handler: async (ctx, { key, attempt, error }) => {
     const event = await byKey(ctx, key);
     // n8n may have taken the event even though its answer got lost.
     if (!event || event.state !== "queued") return null;
+    // `deliver` and the scheduled check can both report the same try. It counts once.
+    if (event.attempts !== attempt) return null;
     const attempts = event.attempts + 1;
     const giveUp = attempts >= MAX_ATTEMPTS;
-    await ctx.db.patch(event._id, {
+    await ctx.db.patch("automationEvents", event._id, {
       attempts, error: error.slice(0, 300), updatedAt: Date.now(), state: giveUp ? "failed" : "queued",
     });
     // 10 s, 40 s, 160 s, 640 s
-    if (!giveUp) await ctx.scheduler.runAfter(10_000 * 4 ** (attempts - 1), internal.automation.deliver, { key });
+    if (!giveUp) await scheduleDelivery(ctx, key, attempts, 10_000 * 4 ** (attempts - 1));
     return null;
   },
 });
@@ -129,7 +140,7 @@ export const claim = internalMutation({
     const now = Date.now();
     const event = await byKey(ctx, key);
     if (!event || !canClaim(event, runId, now)) return { claimed: false };
-    await ctx.db.patch(event._id, { state: "sending", runId, claimedAt: now, updatedAt: now });
+    await ctx.db.patch("automationEvents", event._id, { state: "sending", runId, claimedAt: now, updatedAt: now });
     await expireClaim(ctx, key, runId);
     return { claimed: true };
   },
@@ -155,7 +166,7 @@ export const claimOverdue = internalMutation({
       const event = {
         key, loanId: loan._id, kind: "overdue_reminder" as const, loanStatus: loan.status, recipientId: loan.borrowerId,
       };
-      if (existing) await ctx.db.patch(existing._id, claimFields);
+      if (existing) await ctx.db.patch("automationEvents", existing._id, claimFields);
       else await ctx.db.insert("automationEvents", { ...event, ...claimFields, attempts: 0 });
       await expireClaim(ctx, key, runId);
       const message = await toMessage(ctx, event);
@@ -172,7 +183,7 @@ export const complete = internalMutation({
   handler: async (ctx, { key, runId, outcome, error }) => {
     const event = await byKey(ctx, key);
     if (!event || event.state !== "sending" || event.runId !== runId) return { updated: false };
-    await ctx.db.patch(event._id, { state: outcome, error: error?.slice(0, 300), updatedAt: Date.now() });
+    await ctx.db.patch("automationEvents", event._id, { state: outcome, error: error?.slice(0, 300), updatedAt: Date.now() });
     return { updated: true };
   },
 });
@@ -190,11 +201,12 @@ export const recordFailure = internalMutation({
     const known = sameId.some((r) => r.workflow === report.workflow && r.node === report.node && r.message === report.message);
     if (!known) await ctx.db.insert("automationFailures", report);
     // Release what the failed run held, so it shows as failed instead of "sending" forever.
-    const held = await ctx.db.query("automationEvents").withIndex("by_state", (q) => q.eq("state", "sending")).collect();
+    const held = await ctx.db
+      .query("automationEvents")
+      .withIndex("by_run", (q) => q.eq("runId", args.executionId).eq("state", "sending"))
+      .collect();
     for (const event of held) {
-      if (event.runId === args.executionId) {
-        await ctx.db.patch(event._id, { state: "failed", error: "The n8n run failed", updatedAt: Date.now() });
-      }
+      await ctx.db.patch("automationEvents", event._id, { state: "failed", error: "The n8n run failed", updatedAt: Date.now() });
     }
     return null;
   },
@@ -204,23 +216,18 @@ export const problems = query({
   args: {},
   handler: async (ctx) => {
     await requireAdmin(ctx);
-    const inState = (state: "queued" | "failed") =>
-      ctx.db.query("automationEvents").withIndex("by_state", (q) => q.eq("state", state)).order("desc");
-    const [runs, stuck, failed] = await Promise.all([
+    const [runs, events] = await Promise.all([
       ctx.db.query("automationFailures").order("desc").take(20),
-      // Convex runs a scheduled action at most once, so a restart in the middle of `deliver` ends the retries.
-      inState("queued").filter((q) => q.lt(q.field("updatedAt"), Date.now() - STUCK_AFTER_MS)).take(20),
-      inState("failed").take(20),
+      ctx.db.query("automationEvents").withIndex("by_state", (q) => q.eq("state", "failed")).order("desc").take(20),
     ]);
-    const events = [...stuck, ...failed].slice(0, 20);
     return {
       runs: runs.map((r) => ({ _id: r._id, at: r._creationTime, where: `${r.workflow}, ${r.node}`, message: r.message })),
       events: await Promise.all(events.map(async (e) => {
-        const loan = await ctx.db.get(e.loanId);
-        const tool = loan && (await ctx.db.get(loan.toolId));
+        const loan = await ctx.db.get("loans", e.loanId);
+        const tool = loan && (await ctx.db.get("tools", loan.toolId));
         return {
           _id: e._id, at: e.updatedAt, kind: e.kind, loanStatus: e.loanStatus,
-          toolName: tool?.name ?? "Removed tool", message: e.state === "queued" ? "The delivery stopped. The event is still queued" : e.error ?? "Unknown error",
+          toolName: tool?.name ?? "Removed tool", message: e.error ?? "Unknown error",
         };
       })),
     };

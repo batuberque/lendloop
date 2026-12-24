@@ -1,7 +1,7 @@
 import { ConvexError, v } from "convex/values";
-import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { mutation, query, type QueryCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
-import { changeStatus } from "./loans";
+import { declinePending } from "./loans";
 import { requireUser } from "./lib/auth";
 import { category, condition } from "./schema";
 
@@ -19,7 +19,7 @@ function clean<T extends { name: string; description: string }>(input: T): T {
 }
 
 async function getLiveTool(ctx: QueryCtx, toolId: Id<"tools">) {
-  const tool = await ctx.db.get(toolId);
+  const tool = await ctx.db.get("tools", toolId);
   if (!tool || tool.removed) throw new ConvexError("This tool is no longer listed.");
   return tool;
 }
@@ -50,7 +50,7 @@ export const list = query({
     ).order("desc").take(LIMIT);
     return await Promise.all(
       tools.map(async (tool) => {
-        const owner = await ctx.db.get(tool.ownerId);
+        const owner = await ctx.db.get("users", tool.ownerId);
         return {
           _id: tool._id,
           name: tool.name,
@@ -98,18 +98,10 @@ export const update = mutation({
     const me = await requireUser(ctx);
     const tool = await getLiveTool(ctx, toolId);
     if (tool.ownerId !== me._id) throw new ConvexError("You can edit only your own listings.");
-    await ctx.db.patch(toolId, clean(input));
+    await ctx.db.patch("tools", toolId, clean(input));
     return null;
   },
 });
-
-async function declinePending(ctx: MutationCtx, toolId: Id<"tools">) {
-  const pending = await ctx.db
-    .query("loans")
-    .withIndex("by_tool_status", (q) => q.eq("toolId", toolId).eq("status", "pending"))
-    .collect();
-  for (const loan of pending) await changeStatus(ctx, loan, "declined");
-}
 
 export const remove = mutation({
   args: { toolId: v.id("tools") },
@@ -121,7 +113,7 @@ export const remove = mutation({
     if (tool.ownerId !== me._id && !isAdmin) throw new ConvexError("You can remove only your own listings.");
     // An admin may take a listing down at any time. The running loan stays open until it is returned.
     if (tool.activeLoanId && !isAdmin) throw new ConvexError("This tool is booked. Mark it as returned first.");
-    await ctx.db.patch(toolId, { removed: true });
+    await ctx.db.patch("tools", toolId, { removed: true });
     await declinePending(ctx, toolId);
     return null;
   },

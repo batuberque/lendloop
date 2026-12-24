@@ -22,6 +22,14 @@ async function setup() {
   return { t, owner, borrower, stranger, admin, toolId, requestLoan };
 }
 
+/** Fires one timer at a time. `finishAllScheduledFunctions` would move the clock on while a delivery still runs. */
+async function runScheduled(t: Awaited<ReturnType<typeof setup>>["t"]) {
+  while (vi.getTimerCount() > 0) {
+    vi.advanceTimersToNextTimer();
+    await t.finishInProgressScheduledFunctions();
+  }
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
@@ -50,7 +58,7 @@ describe("privacy of the public page", () => {
     const { _id: ownerId } = (await owner.query(api.users.me, {}))!;
     await t.run(async (ctx) => {
       for (let i = 0; i < 200; i++) await ctx.db.insert("tools", { ...drill, ownerId, removed: false, activeLoanId: loanId });
-      expect((await ctx.db.get(toolId))?.activeLoanId).toBeUndefined();
+      expect((await ctx.db.get("tools", toolId))?.activeLoanId).toBeUndefined();
     });
     expect(await t.query(api.tools.listPublic, {})).toHaveLength(1);
   });
@@ -209,6 +217,19 @@ describe("loan rules", () => {
     await expect(borrower.mutation(api.loans.cancel, { loanId })).rejects.toThrow("already approved");
   });
 
+  test("an approval and a refusal are reported to the borrower", async () => {
+    const { t, owner, borrower, stranger, requestLoan } = await setup();
+    const refused = await requestLoan(stranger);
+    const approved = await requestLoan();
+    await owner.mutation(api.loans.decide, { loanId: refused, approve: false });
+    await owner.mutation(api.loans.decide, { loanId: approved, approve: true });
+    const { _id: strangerId } = (await stranger.query(api.users.me, {}))!;
+    const { _id: borrowerId } = (await borrower.query(api.users.me, {}))!;
+    const events = await t.run((ctx) => ctx.db.query("automationEvents").collect());
+    expect(events.find((e) => e.loanStatus === "declined")?.recipientId).toBe(strangerId);
+    expect(events.find((e) => e.loanStatus === "approved")?.recipientId).toBe(borrowerId);
+  });
+
   test("a cancellation is reported to the lender, not to the person who cancelled", async () => {
     const { t, owner, borrower, requestLoan } = await setup();
     const loanId = await requestLoan();
@@ -229,7 +250,7 @@ describe("loan rules", () => {
   test("a removed tool cannot be requested or approved", async () => {
     const { t, owner, stranger, toolId, requestLoan } = await setup();
     const loanId = await requestLoan();
-    await t.run((ctx) => ctx.db.patch(toolId, { removed: true }));
+    await t.run((ctx) => ctx.db.patch("tools", toolId, { removed: true }));
     await expect(requestLoan(stranger)).rejects.toThrow("no longer listed");
     await expect(owner.mutation(api.loans.decide, { loanId, approve: true })).rejects.toThrow("no longer listed");
   });
@@ -239,7 +260,7 @@ describe("loan rules", () => {
     const loanId = await requestLoan();
     await owner.mutation(api.loans.decide, { loanId, approve: true });
     await t.run(async (ctx) => {
-      const { ownerId, borrowerId, startDate, endDate } = (await ctx.db.get(loanId))!;
+      const { ownerId, borrowerId, startDate, endDate } = (await ctx.db.get("loans", loanId))!;
       for (let i = 0; i < 200; i++) await ctx.db.insert("loans", { toolId, ownerId, borrowerId, startDate, endDate, status: "cancelled" });
     });
     for (const rows of [await owner.query(api.loans.incoming, {}), await admin.query(api.loans.listAll, {})]) {
@@ -301,10 +322,17 @@ describe("automation", () => {
     return { ...s, loanId };
   }
 
+  test("the signature format is fixed, because the n8n workflows build the same one", async () => {
+    // printf '1700000000.loan-events.{"a":1}' | openssl dgst -sha256 -hmac test-secret
+    expect(await sign("test-secret", "1700000000", "loan-events", '{"a":1}')).toBe(
+      "334e9e9b4cdcb473dc26b7b7aecf805864fe4023cc3a06c798ba3d32023bbd16",
+    );
+  });
+
   test("the webhook is signed and carries only what the message needs", async () => {
     const { t, requestLoan } = await setup();
     const loanId = await requestLoan();
-    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    await runScheduled(t);
     const [url, init] = vi.mocked(fetch).mock.calls[0] as [string, RequestInit & { headers: Record<string, string>; body: string }];
     expect(url).toBe("https://n8n.test/webhook");
     expect(init.headers["x-lendloop-signature"]).toBe(
@@ -325,7 +353,7 @@ describe("automation", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("down", { status: 502 })));
     const { t, admin, requestLoan } = await setup();
     const loanId = await requestLoan();
-    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    await runScheduled(t);
     expect(fetch).toHaveBeenCalledTimes(5);
     expect((await eventsOf(t, loanId))[0]).toMatchObject({ state: "failed", attempts: 5, error: "n8n answered 502" });
     expect((await admin.query(api.automation.problems, {})).events).toMatchObject([
@@ -336,21 +364,23 @@ describe("automation", () => {
   test("an event that n8n accepts but never claims is delivered again, then visibly failed", async () => {
     const { t, requestLoan } = await setup();
     const loanId = await requestLoan();
-    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    await runScheduled(t);
     expect(fetch).toHaveBeenCalledTimes(5);
-    expect((await eventsOf(t, loanId))[0]).toMatchObject({ state: "failed", error: "n8n accepted the event but did not claim it" });
+    expect((await eventsOf(t, loanId))[0]).toMatchObject({ state: "failed", error: "n8n did not claim the event" });
   });
 
-  test("an event whose delivery died is shown to the admin, but not while it can still be retried", async () => {
-    const { admin, requestLoan } = await setup();
-    await requestLoan();
-    // The scheduled delivery never runs here, as after a Convex restart in the middle of it.
-    vi.setSystemTime(NOW + 12 * 60_000);
-    expect((await admin.query(api.automation.problems, {})).events).toEqual([]);
-    vi.setSystemTime(NOW + 16 * 60_000);
-    expect((await admin.query(api.automation.problems, {})).events).toMatchObject([
-      { kind: "request_created", message: "The delivery stopped. The event is still queued" },
-    ]);
+  test("a delivery that never runs is tried again, then visibly failed", async () => {
+    const { t, requestLoan } = await setup();
+    const loanId = await requestLoan();
+    // Convex does not repeat a scheduled action, so a restart can lose the first delivery.
+    await t.run(async (ctx) => {
+      const jobs = await ctx.db.system.query("_scheduled_functions").collect();
+      const delivery = jobs.find((job) => job.name.endsWith("deliver"))!;
+      await ctx.scheduler.cancel(delivery._id);
+    });
+    await runScheduled(t);
+    expect(fetch).toHaveBeenCalledTimes(4);
+    expect((await eventsOf(t, loanId))[0]).toMatchObject({ state: "failed", attempts: 5 });
   });
 
   test("a claimed event is not delivered again, and a run that goes silent is visibly failed", async () => {
@@ -360,7 +390,7 @@ describe("automation", () => {
       await t.mutation(internal.automation.claim, { key, runId: "run-1" });
       return new Response("ok", { status: 202 });
     }));
-    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    await runScheduled(t);
     expect(fetch).toHaveBeenCalledTimes(1);
     expect((await admin.query(api.automation.problems, {})).events).toMatchObject([{ message: "n8n did not report a result" }]);
   });
@@ -368,7 +398,7 @@ describe("automation", () => {
   test("a silent run for a reminder is visibly failed too", async () => {
     const { t, admin } = await overdueLoan();
     await call(t, "/n8n/overdue", { runId: "run-1" });
-    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    await runScheduled(t);
     const { events } = await admin.query(api.automation.problems, {});
     expect(events.find((e) => e.kind === "overdue_reminder")).toMatchObject({ message: "n8n did not report a result" });
   });
@@ -440,7 +470,7 @@ describe("automation", () => {
     const loanId = await requestLoan();
     const key = `${loanId}:request_created:pending`;
     await t.mutation(internal.automation.claim, { key, runId: "run-1" });
-    await t.mutation(internal.automation.deliveryFailed, { key, error: "timeout" });
+    await t.mutation(internal.automation.deliveryFailed, { key, attempt: 0, error: "timeout" });
     expect((await eventsOf(t, loanId))[0]).toMatchObject({ state: "sending", attempts: 0 });
   });
 
@@ -466,14 +496,22 @@ describe("automation", () => {
   });
 
   test("a crashed n8n run is recorded once and releases what it held", async () => {
-    const { t, admin, requestLoan } = await setup();
+    const { t, admin, stranger, requestLoan } = await setup();
     const key = `${await requestLoan()}:request_created:pending`;
     await call(t, "/n8n/events/claim", { key, runId: "77" });
+    const otherLoanId = await requestLoan(stranger);
+    const otherKey = `${otherLoanId}:request_created:pending`;
+    await call(t, "/n8n/events/claim", { key: otherKey, runId: "78" });
     const failure = { executionId: "77", workflow: "Loan notifications", node: "Send", message: "boom" };
     await call(t, "/n8n/failures", failure);
     await call(t, "/n8n/failures", failure);
     const problems = await admin.query(api.automation.problems, {});
     expect(problems.runs).toHaveLength(1);
     expect(problems.events).toHaveLength(1);
+    expect((await eventsOf(t, otherLoanId))[0].state).toBe("sending");
+    // A crash after the result is saved must not undo it.
+    await call(t, "/n8n/events/complete", { key: otherKey, runId: "78", outcome: "sent" });
+    await call(t, "/n8n/failures", { ...failure, executionId: "78" });
+    expect((await eventsOf(t, otherLoanId))[0].state).toBe("sent");
   });
 });

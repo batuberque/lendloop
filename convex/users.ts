@@ -20,7 +20,7 @@ export const store = mutation({
         trustedLender: false,
       });
     } else if (user.name !== profile.name || user.email !== profile.email) {
-      await ctx.db.patch(user._id, profile);
+      await ctx.db.patch("users", user._id, profile);
     }
     return null;
   },
@@ -48,7 +48,7 @@ export const setTrustedLender = mutation({
   returns: v.null(),
   handler: async (ctx, { userId, trusted }) => {
     await requireAdmin(ctx);
-    await ctx.db.patch(userId, { trustedLender: trusted });
+    await ctx.db.patch("users", userId, { trustedLender: trusted });
     return null;
   },
 });
@@ -61,7 +61,7 @@ export const setRole = internalMutation({
   handler: async (ctx, { email, role }) => {
     const user = await ctx.db.query("users").withIndex("by_email", (q) => q.eq("email", email)).unique();
     if (!user) throw new ConvexError("No user with this email has signed in yet.");
-    await ctx.db.patch(user._id, { role });
+    await ctx.db.patch("users", user._id, { role });
     return null;
   },
 });
