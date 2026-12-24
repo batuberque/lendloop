@@ -1,0 +1,132 @@
+{
+  "id": "lendloopSignedCall",
+  "name": "LendLoop: signed call to Convex",
+  "active": false,
+  "nodes": [
+    {
+      "id": "input-path-and-body",
+      "name": "Input: path and body",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "prepare-text-to-sign",
+      "name": "Prepare text to sign",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Must match convex/lib/signature.ts: \"<timestamp>.<path>.<body>\"\nconst timestamp = String(Math.floor(Date.now() / 1000));\nreturn $input.all().map(({ json }) => {\n  const body = JSON.stringify(json.body);\n  return { json: { path: json.path, body, timestamp, toSign: `${timestamp}.${json.path}.${body}` } };\n});"
+      },
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "id": "sign",
+      "name": "Sign",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "parameters": {
+        "action": "hmac",
+        "type": "SHA256",
+        "value": "={{ $json.toSign }}",
+        "dataPropertyName": "signature",
+        "encoding": "hex"
+      },
+      "position": [
+        440,
+        0
+      ],
+      "credentials": {
+        "crypto": {
+          "id": "lendloopOutbound",
+          "name": "LendLoop: n8n to Convex"
+        }
+      }
+    },
+    {
+      "id": "post-to-convex",
+      "name": "POST to Convex",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_SITE_URL }}{{ $json.path }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-lendloop-timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "x-lendloop-signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "position": [
+        660,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "connections": {
+    "Input: path and body": {
+      "main": [
+        [
+          {
+            "node": "Prepare text to sign",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare text to sign": {
+      "main": [
+        [
+          {
+            "node": "Sign",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign": {
+      "main": [
+        [
+          {
+            "node": "POST to Convex",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

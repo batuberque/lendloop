@@ -1,0 +1,78 @@
+{
+  "id": "lendloopErrors",
+  "name": "LendLoop: automation errors",
+  "active": false,
+  "nodes": [
+    {
+      "id": "a-workflow-failed",
+      "name": "A workflow failed",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "parameters": {},
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "failure-report",
+      "name": "Failure report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const { execution, trigger, workflow } = $input.first().json;\nreturn [{ json: { path: '/n8n/failures', body: {\n  executionId: String(execution?.id ?? `${workflow.id}-trigger-${Date.now()}`),\n  workflow: workflow.name,\n  node: execution?.lastNodeExecuted ?? 'trigger',\n  message: execution?.error?.message ?? trigger?.error?.message ?? 'Unknown error',\n} } }];"
+      },
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "id": "report-to-convex",
+      "name": "Report to Convex",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "lendloopSignedCall"
+        },
+        "options": {}
+      },
+      "position": [
+        440,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "A workflow failed": {
+      "main": [
+        [
+          {
+            "node": "Failure report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Failure report": {
+      "main": [
+        [
+          {
+            "node": "Report to Convex",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

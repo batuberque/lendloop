@@ -1,0 +1,22 @@
+services:
+  n8n:
+    image: n8nio/n8n:3.7.6
+    ports:
+      - "127.0.0.1:5678:5678"
+    environment:
+      # Convex HTTP actions, as seen from inside the container.
+      CONVEX_SITE_URL: ${CONVEX_SITE_URL:-http://host.docker.internal:3211}
+      # Lets the workflows read CONVEX_SITE_URL. No secret is passed as an environment variable:
+      # both HMAC secrets are stored as encrypted n8n credentials by scripts/setup-n8n.sh.
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      GENERIC_TIMEZONE: ${TIMEZONE:-UTC}
+      N8N_DIAGNOSTICS_ENABLED: "false"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./n8n/workflows:/workflows:ro
+    restart: unless-stopped
+
+volumes:
+  n8n_data:

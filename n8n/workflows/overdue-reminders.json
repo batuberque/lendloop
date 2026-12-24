@@ -1,0 +1,190 @@
+{
+  "id": "lendloopOverdue",
+  "name": "LendLoop: overdue reminders",
+  "active": false,
+  "nodes": [
+    {
+      "id": "every-day-at-08-00",
+      "name": "Every day at 08:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * *"
+            }
+          ]
+        }
+      },
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "overdue-request",
+      "name": "Overdue request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "return [{ json: { path: '/n8n/overdue', body: { runId: $execution.id } } }];"
+      },
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "id": "fetch-overdue-loans",
+      "name": "Fetch overdue loans",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "lendloopSignedCall"
+        },
+        "options": {}
+      },
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "id": "one-item-per-loan",
+      "name": "One item per loan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "return $input.first().json.reminders.map((json) => ({ json }));"
+      },
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "id": "send-mock-reminders",
+      "name": "Send mock reminders",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Mock channel, same swap as in the loan notifications workflow.\nreturn $input.all().map(({ json: r }) => ({\n  json: {\n    key: r.key, channel: 'mock', to: r.recipient.email,\n    text: `Hi ${r.recipient.firstName}, ${r.toolName} was due on ${r.endDate} (${r.daysOverdue} day${r.daysOverdue === 1 ? '' : 's'} ago). Please bring it back.`,\n  },\n}));"
+      },
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "id": "result-requests",
+      "name": "Result requests",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "return $input.all().map(({ json }) => ({\n  json: { path: '/n8n/events/complete', body: { key: json.key, runId: $execution.id, outcome: 'sent' } },\n}));"
+      },
+      "position": [
+        1100,
+        0
+      ]
+    },
+    {
+      "id": "save-results",
+      "name": "Save results",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "lendloopSignedCall"
+        },
+        "options": {}
+      },
+      "position": [
+        1320,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Every day at 08:00": {
+      "main": [
+        [
+          {
+            "node": "Overdue request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Overdue request": {
+      "main": [
+        [
+          {
+            "node": "Fetch overdue loans",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch overdue loans": {
+      "main": [
+        [
+          {
+            "node": "One item per loan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One item per loan": {
+      "main": [
+        [
+          {
+            "node": "Send mock reminders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send mock reminders": {
+      "main": [
+        [
+          {
+            "node": "Result requests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Result requests": {
+      "main": [
+        [
+          {
+            "node": "Save results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "lendloopErrors"
+  },
+  "pinData": {}
+}

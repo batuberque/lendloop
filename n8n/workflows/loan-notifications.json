@@ -1,0 +1,389 @@
+{
+  "id": "lendloopNotifications",
+  "name": "LendLoop: loan notifications",
+  "active": false,
+  "nodes": [
+    {
+      "id": "loan-event",
+      "name": "Loan event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "loan-events",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "lendloop-loan-events"
+    },
+    {
+      "id": "read-raw-body",
+      "name": "Read raw body",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// The signature covers the exact bytes, so read the raw body instead of the parsed one.\n// A multipart request has no raw body: read it as empty, so it gets the 401 and not a failed run.\nconst raw = $input.first().binary?.data ? (await this.helpers.getBinaryDataBuffer(0, 'data')).toString('utf8') : '';\nconst headers = $input.first().json.headers;\nconst timestamp = String(headers['x-lendloop-timestamp'] ?? '');\nreturn [{ json: { raw, timestamp, received: String(headers['x-lendloop-signature'] ?? ''), toSign: `${timestamp}.loan-events.${raw}` } }];"
+      },
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "id": "expected-signature",
+      "name": "Expected signature",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "parameters": {
+        "action": "hmac",
+        "type": "SHA256",
+        "value": "={{ $json.toSign }}",
+        "dataPropertyName": "expected",
+        "encoding": "hex"
+      },
+      "position": [
+        440,
+        0
+      ],
+      "credentials": {
+        "crypto": {
+          "id": "lendloopInbound",
+          "name": "LendLoop: Convex to n8n"
+        }
+      }
+    },
+    {
+      "id": "compare",
+      "name": "Compare",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const { raw, timestamp, received, expected } = $input.first().json;\nconst fresh = /^\\d+$/.test(timestamp) && Math.abs(Date.now() / 1000 - Number(timestamp)) <= 300;\n// Look at every character, so the timing says nothing about where a guess went wrong.\nlet difference = received.length ^ expected.length;\nfor (let i = 0; i < expected.length; i++) difference |= expected.charCodeAt(i) ^ (received.charCodeAt(i) || 0);\nconst valid = fresh && difference === 0;\nreturn [{ json: { valid, event: valid ? JSON.parse(raw) : null } }];"
+      },
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "id": "signature-valid-",
+      "name": "Signature valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "id": "reject",
+      "name": "Reject",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"error\":\"Invalid signature\"}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "position": [
+        1100,
+        160
+      ]
+    },
+    {
+      "id": "accept",
+      "name": "Accept",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"accepted\":true}",
+        "options": {
+          "responseCode": 202
+        }
+      },
+      "position": [
+        1100,
+        -80
+      ]
+    },
+    {
+      "id": "claim-request",
+      "name": "Claim request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const { key } = $('Compare').first().json.event;\nreturn [{ json: { path: '/n8n/events/claim', body: { key, runId: $execution.id } } }];"
+      },
+      "position": [
+        1320,
+        -80
+      ]
+    },
+    {
+      "id": "claim-event",
+      "name": "Claim event",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "lendloopSignedCall"
+        },
+        "options": {}
+      },
+      "position": [
+        1540,
+        -80
+      ]
+    },
+    {
+      "id": "claimed-by-this-run-",
+      "name": "Claimed by this run?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c",
+              "leftValue": "={{ $json.claimed }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "position": [
+        1760,
+        -80
+      ]
+    },
+    {
+      "id": "send-mock-notification",
+      "name": "Send mock notification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Mock channel: the finished message is stored in the execution log.\n// To send for real, put an Email, Slack or Discord node here and pass it \"to\" and \"text\".\nconst { kind, loanStatus, toolName, startDate, endDate, recipient } = $('Compare').first().json.event;\nconst text = kind === 'request_created'\n  ? `Hi ${recipient.firstName}, a neighbor wants to borrow your ${toolName} from ${startDate} to ${endDate}.`\n  : loanStatus === 'cancelled'\n    ? `Hi ${recipient.firstName}, the request for your ${toolName} was cancelled.`\n    : `Hi ${recipient.firstName}, your ${loanStatus === 'returned' ? 'loan of' : 'request for'} ${toolName} is now ${loanStatus}.`;\nreturn [{ json: { channel: 'mock', to: recipient.email, text } }];"
+      },
+      "position": [
+        1980,
+        -160
+      ]
+    },
+    {
+      "id": "result-request",
+      "name": "Result request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const { key } = $('Compare').first().json.event;\nreturn [{ json: { path: '/n8n/events/complete', body: { key, runId: $execution.id, outcome: 'sent' } } }];"
+      },
+      "position": [
+        2200,
+        -160
+      ]
+    },
+    {
+      "id": "save-result",
+      "name": "Save result",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "lendloopSignedCall"
+        },
+        "options": {}
+      },
+      "position": [
+        2420,
+        -160
+      ]
+    }
+  ],
+  "connections": {
+    "Loan event": {
+      "main": [
+        [
+          {
+            "node": "Read raw body",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read raw body": {
+      "main": [
+        [
+          {
+            "node": "Expected signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Expected signature": {
+      "main": [
+        [
+          {
+            "node": "Compare",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compare": {
+      "main": [
+        [
+          {
+            "node": "Signature valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signature valid?": {
+      "main": [
+        [
+          {
+            "node": "Accept",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reject",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Accept": {
+      "main": [
+        [
+          {
+            "node": "Claim request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim request": {
+      "main": [
+        [
+          {
+            "node": "Claim event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim event": {
+      "main": [
+        [
+          {
+            "node": "Claimed by this run?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claimed by this run?": {
+      "main": [
+        [
+          {
+            "node": "Send mock notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send mock notification": {
+      "main": [
+        [
+          {
+            "node": "Result request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Result request": {
+      "main": [
+        [
+          {
+            "node": "Save result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "lendloopErrors"
+  },
+  "pinData": {}
+}
