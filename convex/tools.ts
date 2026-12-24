@@ -7,6 +7,8 @@ import { category, condition } from "./schema";
 
 // shortcut: lists are capped at 200 rows, switch to usePaginatedQuery when a neighborhood outgrows that.
 const LIMIT = 200;
+// Without this, one member could fill those rows and hide the tools of everyone else.
+const MAX_LISTINGS = 50;
 
 const fields = {
   name: v.string(),
@@ -113,6 +115,14 @@ export const create = mutation({
   returns: v.id("tools"),
   handler: async (ctx, args) => {
     const me = await requireUser(ctx);
+    const listed = await ctx.db
+      .query("tools")
+      .withIndex("by_owner", (q) =>
+        q.eq("ownerId", me._id).eq("removed", false),
+      )
+      .take(MAX_LISTINGS);
+    if (listed.length === MAX_LISTINGS)
+      throw new ConvexError(`You can list at most ${MAX_LISTINGS} tools.`);
     return await ctx.db.insert("tools", {
       ...clean(args),
       ownerId: me._id,

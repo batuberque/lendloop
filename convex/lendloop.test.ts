@@ -396,6 +396,20 @@ describe("loan rules", () => {
     }
   });
 
+  test("one member cannot fill the board and push the tools of others out of it", async () => {
+    const { t, borrower } = await setup();
+    for (let i = 0; i < 50; i++)
+      await borrower.mutation(api.tools.create, drill);
+    await expect(borrower.mutation(api.tools.create, drill)).rejects.toThrow(
+      "at most 50",
+    );
+    expect(await t.query(api.tools.listPublic, {})).toHaveLength(51);
+    // A removed listing makes room for a new one.
+    const [{ _id: toolId }] = await borrower.query(api.tools.mine, {});
+    await borrower.mutation(api.tools.remove, { toolId });
+    await borrower.mutation(api.tools.create, drill);
+  });
+
   test("names and descriptions have length limits", async () => {
     const { owner } = await setup();
     const create = (change: Partial<typeof drill>) =>

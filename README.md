@@ -159,7 +159,7 @@ The overdue workflow is pulled instead of pushed. n8n calls `/n8n/overdue`, and 
 | Decision | Reason |
 |---|---|
 | Every rule is checked in the Convex function | A client can call any public function directly. Hiding a button protects nothing |
-| The user row comes from the verified token, never from client input | Nobody can set their own name, email or role |
+| The user row comes from the verified token, never from client input | Nobody can write another person's row or set their own role. Members choose their own display name in Clerk |
 | Admin is granted only through `users:setRole`, an internal mutation | No client call can promote anyone |
 | `loans.decide`, `cancel` and `markReturned` check who asks before they check the status | A stranger with a loan id cannot learn its status |
 | The public query returns tool name and category, and only for tools that are not booked | A visitor learns nothing about members |
@@ -169,18 +169,20 @@ The overdue workflow is pulled instead of pushed. n8n calls `/n8n/overdue`, and 
 | One HMAC secret per direction, and the path is part of the signed text | A leak of one secret does not open the other direction. A signature for one endpoint fails on another |
 | Secrets are stored as n8n credentials and the setup script passes them from `.env.n8n.local` to the container through stdin | They are not in the workflow files or in the container environment |
 | n8n listens on `127.0.0.1` only | The editor is not reachable from the network |
-| Removed tools are hidden, not deleted | Past loans keep their tool name |
+| Removed tools are hidden, not deleted | Past loans can still show the tool name |
 | Security headers and an enforced Content Security Policy (`next.config.ts`) | They limit which origins can be loaded and block framing |
 
 Known limits:
 
 - Anyone who can sign up in the Clerk application is a member. There is no invitation and no check that a person lives in the neighborhood.
+- Names are not verified. A member can use a neighbor's name in Clerk, and a lender sees only the name on a request, not the email.
 - Tool names are free text and public. Someone can type personal data into one.
 - The CSP allows inline scripts (`'unsafe-inline'`). Nonces would remove the static pages. React escaping is the protection against injected markup.
 - A signature is valid for 300 seconds and there is no nonce. A captured call can be replayed in that window. The claim stops a second send of an event that is `sending` or `sent`. Local traffic is plain HTTP.
 - A run that sends and then fails to report it is shown as `failed` although the message went out. A later delivery or run for the same key could send it twice. Delivery is not exactly once.
 - n8n keeps the message, with first name and email, in its execution log. I did not configure a retention period. Its encryption key is in the same Docker volume as the credentials.
-- There is no rate limit on tools, requests or the HTTP endpoints.
+- There is no rate limit on requests or the HTTP endpoints. A member can have 50 listings at a time, so one account cannot fill the board. Several accounts still can.
+- A loan stores no copy of the tool name. If the lender renames a tool, its current and past loans show the new name.
 - Lists stop at 200 rows. **Incoming requests** and the admin loan list give those rows to open loans first.
 - Events and failures are never deleted. Deleting a Clerk account does not delete the data in Convex.
 - The app shows no contact details after approval. Neighbors arrange the handover outside the app.
@@ -191,7 +193,7 @@ Known limits:
 ## Tests and checks
 
 ```bash
-pnpm test        # Vitest: Convex functions (access rules, loan rules, automation), date formatting, color contrast
+pnpm test        # Vitest: Convex functions (access rules, loan rules, automation), date formatting, color contrast, the drawing on the public page
 pnpm typecheck   # TypeScript
 pnpm lint        # ESLint
 pnpm build       # production build, needs .env.local
