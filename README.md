@@ -4,6 +4,12 @@ LendLoop is a tool-lending board for a neighborhood. Members list tools, ask to 
 
 Notifications are mocked. No email, chat or SMS leaves the system.
 
+![Public page in the light theme: tagline, sign-in button and the available tools with name and category](screenshots/public.png)
+
+![Tools page in the dark theme: category filter, availability, lender names and a Trusted Lender mark](screenshots/tools.png)
+
+![Incoming requests: one request to answer, and an overdue loan with "Overdue reminder: sent" in its activity](screenshots/incoming.png)
+
 ## Setup
 
 You need Node.js 22.13 or newer in the 22 line, or 24 and later, pnpm 10, Docker with Compose, `openssl`, `curl` and a free Clerk account. Keep the order below.
@@ -193,15 +199,15 @@ Known limits:
 ## Tests and checks
 
 ```bash
-pnpm test        # Vitest: Convex functions (access rules, loan rules, automation), date formatting, color contrast, the drawing on the public page
+pnpm test        # Vitest: Convex functions (access rules, loan rules, automation), n8n signatures, date formatting, color contrast, the drawing on the public page
 pnpm typecheck   # TypeScript
 pnpm lint        # ESLint
 pnpm build       # production build, needs .env.local
 ```
 
-The tests run the Convex functions in memory with `convex-test`. They need no running backend, Clerk or n8n. They do not run the n8n workflows or a browser.
+The tests run the Convex functions in memory with `convex-test`. They need no running backend, Clerk or n8n. For n8n they run only the code nodes that build and check signatures. They do not run whole workflows or a browser.
 
-I tested the n8n workflows by hand against the running stack: wrong and old signatures, repeated events, n8n stopped, Convex unreachable and a failing run. On a local production build, Lighthouse (mobile, public page, median of 3 runs) gave 95 for performance and 100 for accessibility. A scripted browser run with three signed-in users covered one loan from listing to return, and an axe scan of every page in both themes found nothing. I did not test with a screen reader or in Safari.
+The n8n workflows were also tried against the running stack: wrong and old signatures, repeated events, n8n stopped, Convex unreachable and a failing run. With the schedule set to every minute, it fired by itself and left one reminder for the overdue loan. On a local production build, Lighthouse (mobile, public page, median of 3 runs) gave 95 for performance and 100 for accessibility. A scripted browser run with three signed-in users covered one loan from listing to return, and an axe scan of every page in both themes found nothing. Not tested: a screen reader, Safari, Firefox or a real phone.
 
 ## What I would change for production
 

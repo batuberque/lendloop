@@ -122,6 +122,29 @@ describe("access rules live in Convex, not in the UI", () => {
     ).rejects.toThrow("your own");
   });
 
+  test("an owner can edit a listing, and the edit does not free a booked tool", async () => {
+    const { owner, stranger, toolId, requestLoan } = await setup();
+    await owner.mutation(api.loans.decide, {
+      loanId: await requestLoan(),
+      approve: true,
+    });
+    await owner.mutation(api.tools.update, {
+      toolId,
+      ...drill,
+      name: " Garden drill ",
+      category: "garden",
+    });
+    // Another member finds it under the new category only, still booked and still owned by the lender.
+    expect(
+      await stranger.query(api.tools.list, { category: "garden" }),
+    ).toMatchObject([
+      { name: "Garden drill", available: false, ownerName: "Olive Smith" },
+    ]);
+    expect(
+      await stranger.query(api.tools.list, { category: "power tools" }),
+    ).toEqual([]);
+  });
+
   test("only the owner answers a request and confirms the return", async () => {
     const { owner, borrower, stranger, admin, requestLoan } = await setup();
     const loanId = await requestLoan();
@@ -760,6 +783,12 @@ describe("automation", () => {
       message: "boom",
     };
     expect((await call(t, "/n8n/failures", report)).status).toBe(400);
+  });
+
+  test("without a secret the endpoints refuse every call", async () => {
+    const { t } = await setup();
+    vi.stubEnv("N8N_TO_CONVEX_SECRET", "");
+    expect((await call(t, "/n8n/overdue", { runId: "1" })).status).toBe(503);
   });
 
   test("a new failure with a reused execution id is still recorded", async () => {
