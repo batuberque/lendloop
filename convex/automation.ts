@@ -1,10 +1,11 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import {
   internalAction,
   internalMutation,
   internalQuery,
+  mutation,
   query,
   type MutationCtx,
   type QueryCtx,
@@ -14,12 +15,19 @@ import { daysBetween, isoDay } from "./lib/dates";
 import { sign } from "./lib/signature";
 
 // Who changes the state of an event:
-//   new             -> queued   enqueue
-//   queued          -> queued   deliveryFailed, which counts the try and schedules the next one
-//   queued          -> failed   deliveryFailed, after the last try
-//   queued, failed  -> sending  claim. For reminders claimOverdue, which also creates the row
-//   sending         -> sent     complete
-//   sending         -> failed   complete (reported by n8n or by expireClaim), recordFailure
+//   new      -> queued   enqueue
+//   new      -> sending  claimOverdue, because n8n asks for reminders itself
+//   queued   -> queued   deliveryFailed, which counts the try and schedules the next one
+//   queued   -> failed   deliveryFailed, after the last try
+//   queued   -> skipped  enqueue, when a newer event of the same loan replaces it
+//   queued   -> sending  claim
+//   sending  -> sending  claim, claimOverdue: the same run asks again, or the lease of another run ended
+//   sending  -> sent     complete
+//   sending  -> failed   complete (reported by n8n or by expireClaim), recordFailure
+//   failed   -> sending  claim, claimOverdue
+//   failed   -> sent     complete, when the run that held the claim reports its success late
+//   failed   -> queued   resend, by an admin
+// "sent" and "skipped" are final.
 
 const MAX_ATTEMPTS = 5;
 // Longer than the webhook call (10 s) and the three tries of the n8n claim call (34 s) together.
@@ -34,6 +42,17 @@ type NewEvent = Pick<
 
 /** Writes the outbox row in the same transaction as the change, then schedules the delivery. */
 export async function enqueue(ctx: MutationCtx, event: NewEvent) {
+  // The loan has moved on, so the text of an event that still waits is no longer true.
+  const outdated = await ctx.db
+    .query("automationEvents")
+    .withIndex("by_loan", (q) => q.eq("loanId", event.loanId))
+    .filter((q) => q.eq(q.field("state"), "queued"))
+    .collect();
+  for (const { _id } of outdated)
+    await ctx.db.patch("automationEvents", _id, {
+      state: "skipped",
+      updatedAt: Date.now(),
+    });
   // A loan enters each status once, so this key is unique per real change.
   const key = `${event.loanId}:${event.kind}:${event.loanStatus}`;
   await ctx.db.insert("automationEvents", {
@@ -52,10 +71,12 @@ async function scheduleDelivery(
   key: string,
   attempt: number,
   delayMs: number,
+  resends?: number,
 ) {
   await ctx.scheduler.runAfter(delayMs, internal.automation.deliver, {
     key,
     attempt,
+    resends,
   });
   await ctx.scheduler.runAfter(
     delayMs + CLAIM_WAIT_MS,
@@ -63,6 +84,7 @@ async function scheduleDelivery(
     {
       key,
       attempt,
+      resends,
       error: "n8n did not claim the event",
     },
   );
@@ -111,9 +133,13 @@ export const getMessage = internalQuery({
 });
 
 export const deliver = internalAction({
-  args: { key: v.string(), attempt: v.number() },
+  args: {
+    key: v.string(),
+    attempt: v.number(),
+    resends: v.optional(v.number()),
+  },
   returns: v.null(),
-  handler: async (ctx, { key, attempt }) => {
+  handler: async (ctx, { key, attempt, resends }) => {
     const message = await ctx.runQuery(internal.automation.getMessage, { key });
     if (!message) return null;
     let error: string;
@@ -148,6 +174,7 @@ export const deliver = internalAction({
     await ctx.runMutation(internal.automation.deliveryFailed, {
       key,
       attempt,
+      resends,
       error,
     });
     return null;
@@ -155,14 +182,21 @@ export const deliver = internalAction({
 });
 
 export const deliveryFailed = internalMutation({
-  args: { key: v.string(), attempt: v.number(), error: v.string() },
+  args: {
+    key: v.string(),
+    attempt: v.number(),
+    resends: v.optional(v.number()),
+    error: v.string(),
+  },
   returns: v.null(),
-  handler: async (ctx, { key, attempt, error }) => {
+  handler: async (ctx, { key, attempt, resends, error }) => {
     const event = await byKey(ctx, key);
     // n8n may have taken the event even though its answer got lost.
     if (!event || event.state !== "queued") return null;
     // `deliver` and the scheduled check can both report the same try. It counts once.
     if (event.attempts !== attempt) return null;
+    // A resend starts again at 0, so a timer from before it could match the attempt number.
+    if (event.resends !== resends) return null;
     const attempts = event.attempts + 1;
     const giveUp = attempts >= MAX_ATTEMPTS;
     await ctx.db.patch("automationEvents", event._id, {
@@ -173,23 +207,50 @@ export const deliveryFailed = internalMutation({
     });
     // 10 s, 40 s, 160 s, 640 s
     if (!giveUp)
-      await scheduleDelivery(ctx, key, attempts, 10_000 * 4 ** (attempts - 1));
+      await scheduleDelivery(
+        ctx,
+        key,
+        attempts,
+        10_000 * 4 ** (attempts - 1),
+        resends,
+      );
     return null;
   },
 });
 
+/** False once the loan has moved on. A reminder always carries "approved", so it ends with the loan. */
+const isCurrent = (
+  event: Doc<"automationEvents">,
+  loan: Doc<"loans"> | null,
+) => event.loanStatus === loan?.status;
+
+/** An overdue reminder is not sent again, because tomorrow brings a new one. */
+const canResend = (
+  event: Doc<"automationEvents">,
+  loan: Doc<"loans"> | null,
+) =>
+  event.state === "failed" &&
+  event.kind !== "overdue_reminder" &&
+  isCurrent(event, loan);
+
 /** True when this run may send. The same run can ask again after a lost answer. */
 function canClaim(event: Doc<"automationEvents">, runId: string, now: number) {
-  if (event.state === "sent") return false;
+  if (event.state === "sent" || event.state === "skipped") return false;
   if (event.state !== "sending") return true;
   return event.runId === runId || now - (event.claimedAt ?? 0) > CLAIM_LEASE_MS;
 }
 
 /** Without this, a run that dies silently would leave the event "sending" forever. Does nothing once a result is saved. */
-async function expireClaim(ctx: MutationCtx, key: string, runId: string) {
+async function expireClaim(
+  ctx: MutationCtx,
+  key: string,
+  runId: string,
+  claimedAt: number,
+) {
   await ctx.scheduler.runAfter(CLAIM_LEASE_MS, internal.automation.complete, {
     key,
     runId,
+    claimedAt,
     outcome: "failed",
     error: "n8n did not report a result",
   });
@@ -202,13 +263,15 @@ export const claim = internalMutation({
     const now = Date.now();
     const event = await byKey(ctx, key);
     if (!event || !canClaim(event, runId, now)) return { claimed: false };
+    if (!isCurrent(event, await ctx.db.get("loans", event.loanId)))
+      return { claimed: false };
     await ctx.db.patch("automationEvents", event._id, {
       state: "sending",
       runId,
       claimedAt: now,
       updatedAt: now,
     });
-    await expireClaim(ctx, key, runId);
+    await expireClaim(ctx, key, runId, now);
     return { claimed: true };
   },
 });
@@ -252,7 +315,7 @@ export const claimOverdue = internalMutation({
           ...claimFields,
           attempts: 0,
         });
-      await expireClaim(ctx, key, runId);
+      await expireClaim(ctx, key, runId, now);
       const message = await toMessage(ctx, event);
       if (message)
         messages.push({
@@ -264,19 +327,25 @@ export const claimOverdue = internalMutation({
   },
 });
 
-/** Write-back from n8n. Repeating it changes nothing, and a late failure cannot undo a success. */
+/** Write-back from n8n. Repeating it changes nothing, and a late failure cannot undo a success. A late success corrects a failure, because the message did go out. */
 export const complete = internalMutation({
   args: {
     key: v.string(),
     runId: v.string(),
+    // Only the timer of expireClaim sets this.
+    claimedAt: v.optional(v.number()),
     outcome: v.union(v.literal("sent"), v.literal("failed")),
     error: v.optional(v.string()),
   },
   returns: v.object({ updated: v.boolean() }),
-  handler: async (ctx, { key, runId, outcome, error }) => {
+  handler: async (ctx, { key, runId, claimedAt, outcome, error }) => {
     const event = await byKey(ctx, key);
-    if (!event || event.state !== "sending" || event.runId !== runId)
+    if (!event || event.runId !== runId) return { updated: false };
+    // The same run claimed again, so this timer belongs to a lease that no longer counts.
+    if (claimedAt !== undefined && event.claimedAt !== claimedAt)
       return { updated: false };
+    const lateSuccess = event.state === "failed" && outcome === "sent";
+    if (event.state !== "sending" && !lateSuccess) return { updated: false };
     await ctx.db.patch("automationEvents", event._id, {
       state: outcome,
       error: error?.slice(0, 300),
@@ -326,6 +395,29 @@ export const recordFailure = internalMutation({
   },
 });
 
+export const resend = mutation({
+  args: { eventId: v.id("automationEvents") },
+  returns: v.null(),
+  handler: async (ctx, { eventId }) => {
+    await requireAdmin(ctx);
+    const event = await ctx.db.get("automationEvents", eventId);
+    if (!event || !canResend(event, await ctx.db.get("loans", event.loanId)))
+      throw new ConvexError(
+        "Only a failed notification that still matches its loan can be sent again.",
+      );
+    const resends = (event.resends ?? 0) + 1;
+    await ctx.db.patch("automationEvents", eventId, {
+      state: "queued",
+      attempts: 0,
+      resends,
+      error: undefined,
+      updatedAt: Date.now(),
+    });
+    await scheduleDelivery(ctx, event.key, 0, 0, resends);
+    return null;
+  },
+});
+
 export const problems = query({
   args: {},
   handler: async (ctx) => {
@@ -336,7 +428,8 @@ export const problems = query({
         .query("automationEvents")
         .withIndex("by_state", (q) => q.eq("state", "failed"))
         .order("desc")
-        .take(20),
+        // One overdue run can fail 200 reminders, and "Send again" needs the notices behind them.
+        .take(200),
     ]);
     return {
       runs: runs.map((r) => ({
@@ -356,6 +449,9 @@ export const problems = query({
             loanStatus: e.loanStatus,
             toolName: tool?.name ?? "Removed tool",
             message: e.error ?? "Unknown error",
+            canResend: canResend(e, loan),
+            // Only a claim sets runId, and a run that claimed may have sent before it failed.
+            mayHaveArrived: e.runId !== undefined,
           };
         }),
       ),

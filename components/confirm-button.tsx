@@ -17,6 +17,8 @@ import { Button } from "./ui/button";
 type Props = {
   /** Text of the outline button in the row. */
   label: string;
+  /** Accessible name of that button, for rows that share a label. */
+  name?: string;
   title: string;
   text: string;
   confirmLabel: string;
@@ -30,6 +32,7 @@ type Props = {
 
 export function ConfirmButton({
   label,
+  name,
   title,
   text,
   confirmLabel,
@@ -55,7 +58,7 @@ export function ConfirmButton({
       }}
     >
       <AlertDialogTrigger asChild>
-        <Button variant="outline" disabled={disabled}>
+        <Button variant="outline" aria-label={name} disabled={disabled}>
           {label}
         </Button>
       </AlertDialogTrigger>

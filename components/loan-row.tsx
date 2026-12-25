@@ -22,6 +22,7 @@ const EVENT_STATES: Record<Loan["activity"][number]["state"], string> = {
   sending: "sending",
   sent: "sent",
   failed: "not delivered",
+  skipped: "not needed any more",
 };
 
 function people(loan: Loan, viewer: Viewer) {

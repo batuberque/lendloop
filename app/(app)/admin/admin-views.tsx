@@ -11,9 +11,12 @@ import { LoanRow } from "@/components/loan-row";
 import { PageHeader } from "@/components/page-header";
 import { PageNotFound } from "@/components/page-not-found";
 import { Row } from "@/components/row";
+import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
 import { eventLabel, formatTime, loanState } from "@/lib/format";
 import { useLive } from "@/lib/use-live";
+import { useSubmit } from "@/lib/use-submit";
 import { MemberRow } from "./member-row";
 import { ToolRow } from "./tool-row";
 
@@ -131,18 +134,79 @@ function Automation() {
       />
       <Failures
         title="Failed notifications"
-        rows={events.map((e) => ({
-          _id: e._id,
-          at: e.at,
-          what: `${eventLabel(e)} for ${e.toolName}`,
-          message: e.message,
-        }))}
+        rows={events.map((e) => {
+          const what = `${eventLabel(e)} for ${e.toolName}`;
+          return {
+            _id: e._id,
+            at: e.at,
+            what,
+            message: e.message,
+            actions: e.canResend && (
+              <ResendButton
+                eventId={e._id}
+                name={`Send again: ${what}, ${formatTime(e.at)}`}
+                mayHaveArrived={e.mayHaveArrived}
+              />
+            ),
+          };
+        })}
       />
     </div>
   );
 }
 
-type Failure = { _id: string; at: number; what: string; message: string };
+function ResendButton({
+  eventId,
+  name,
+  mayHaveArrived,
+}: {
+  eventId: Id<"automationEvents">;
+  name: string;
+  mayHaveArrived: boolean;
+}) {
+  const resend = useMutation(api.automation.resend);
+  const { pending, error, submit } = useSubmit();
+  const run = () => resend({ eventId });
+  const done = "The notification is queued again.";
+  if (mayHaveArrived)
+    return (
+      <ConfirmButton
+        label="Send again"
+        name={name}
+        title="Send this notification again?"
+        text="The first message may already have gone out, so the member could get it twice."
+        confirmLabel="Send again"
+        done={done}
+        run={run}
+        variant="default"
+      />
+    );
+  return (
+    <>
+      <Button
+        variant="outline"
+        aria-label={name}
+        disabled={pending}
+        onClick={() => submit(run, done)}
+      >
+        {pending ? "Saving…" : "Send again"}
+      </Button>
+      {error && (
+        <p role="alert" className="text-destructive">
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
+
+type Failure = {
+  _id: string;
+  at: number;
+  what: string;
+  message: string;
+  actions?: React.ReactNode;
+};
 
 function Failures({ title, rows }: { title: string; rows: Failure[] }) {
   if (rows.length === 0) return null;
@@ -150,7 +214,12 @@ function Failures({ title, rows }: { title: string; rows: Failure[] }) {
     <div className="tabular-nums">
       <ListSection title={title}>
         {rows.map((row) => (
-          <Row key={row._id} name={formatTime(row.at)} badge={null}>
+          <Row
+            key={row._id}
+            name={formatTime(row.at)}
+            badge={null}
+            actions={row.actions}
+          >
             <div className="text-sm wrap-break-word">
               <p>{row.what}</p>
               <p className="text-muted-foreground">{row.message}</p>

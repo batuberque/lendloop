@@ -433,6 +433,50 @@ describe("loan rules", () => {
     await borrower.mutation(api.tools.create, drill);
   });
 
+  test("one member cannot flood lenders with requests, and cancelling does not reset the count", async () => {
+    const { borrower, stranger, requestLoan } = await setup();
+    for (let i = 0; i < 20; i++)
+      await borrower.mutation(api.loans.cancel, {
+        loanId: await requestLoan(),
+      });
+    await expect(requestLoan()).rejects.toThrow("at most 20 requests");
+    await requestLoan(stranger);
+    vi.setSystemTime(NOW + 24 * 60 * 60_000 + 1000);
+    await requestLoan();
+  });
+
+  test("removing a tool with many requests declines all of them, batch by batch", async () => {
+    const { t, owner, toolId, requestLoan } = await setup();
+    const loanId = await requestLoan();
+    await t.run(async (ctx) => {
+      const { ownerId, borrowerId, startDate, endDate, status } =
+        (await ctx.db.get("loans", loanId))!;
+      for (let i = 0; i < 249; i++)
+        await ctx.db.insert("loans", {
+          toolId,
+          ownerId,
+          borrowerId,
+          startDate,
+          endDate,
+          status,
+        });
+    });
+    const declined = async () =>
+      (await t.run((ctx) => ctx.db.query("loans").collect())).filter(
+        (l) => l.status === "declined",
+      ).length;
+    await owner.mutation(api.tools.remove, { toolId });
+    // More than one batch here would bring back the risk of the limit of 1000 scheduled functions.
+    expect(await declined()).toBe(100);
+    await runScheduled(t);
+    expect(await declined()).toBe(250);
+    // Every borrower is told once.
+    const events = await t.run((ctx) =>
+      ctx.db.query("automationEvents").collect(),
+    );
+    expect(events.filter((e) => e.loanStatus === "declined")).toHaveLength(250);
+  });
+
   test("names and descriptions have length limits", async () => {
     const { owner } = await setup();
     const create = (change: Partial<typeof drill>) =>
@@ -747,6 +791,238 @@ describe("automation", () => {
     expect((await eventsOf(t, loanId))[0]).toMatchObject({
       state: "sending",
       attempts: 0,
+    });
+  });
+
+  test("a notice that the loan has overtaken is never sent", async () => {
+    const { t, owner, stranger, requestLoan } = await setup();
+    const claim = (key: string) =>
+      t.mutation(internal.automation.claim, { key, runId: "late" });
+    const waiting = await requestLoan();
+    const failed = await requestLoan(stranger);
+    await t.run(async (ctx) => {
+      const event = await ctx.db
+        .query("automationEvents")
+        .withIndex("by_loan", (q) => q.eq("loanId", failed))
+        .unique();
+      await ctx.db.patch("automationEvents", event!._id, { state: "failed" });
+    });
+    for (const loanId of [waiting, failed])
+      await owner.mutation(api.loans.decide, { loanId, approve: false });
+    const states = async (loanId: Id<"loans">) =>
+      (await eventsOf(t, loanId)).map((e) => e.state);
+    expect(await states(waiting)).toEqual(["skipped", "queued"]);
+    // A failure stays visible to admins, but n8n cannot pick it up any more.
+    expect(await states(failed)).toEqual(["failed", "queued"]);
+    for (const loanId of [waiting, failed]) {
+      expect(await claim(`${loanId}:request_created:pending`)).toEqual({
+        claimed: false,
+      });
+      expect(await claim(`${loanId}:status_changed:declined`)).toEqual({
+        claimed: true,
+      });
+    }
+  });
+
+  test("a notice that a run is already sending survives a change of the loan", async () => {
+    const { t, owner, requestLoan } = await setup();
+    const loanId = await requestLoan();
+    const run = {
+      key: `${loanId}:request_created:pending`,
+      runId: "run-1",
+    };
+    await t.mutation(internal.automation.claim, run);
+    await owner.mutation(api.loans.decide, { loanId, approve: false });
+    expect((await eventsOf(t, loanId)).map((e) => e.state)).toEqual([
+      "sending",
+      "queued",
+    ]);
+    // The message went out, so the activity must be able to say so.
+    expect(
+      await t.mutation(internal.automation.complete, {
+        ...run,
+        outcome: "sent",
+      }),
+    ).toEqual({ updated: true });
+  });
+
+  test("a run that claims again gets a full new lease", async () => {
+    const { t, requestLoan } = await setup();
+    const loanId = await requestLoan();
+    const claim = () =>
+      t.mutation(internal.automation.claim, {
+        key: `${loanId}:request_created:pending`,
+        runId: "run-1",
+      });
+    const stateAfter = async (minutes: number) => {
+      vi.advanceTimersByTime(minutes * 60_000);
+      await t.finishInProgressScheduledFunctions();
+      return (await eventsOf(t, loanId))[0].state;
+    };
+    await claim();
+    expect(await stateAfter(10)).toBe("sending");
+    await claim();
+    // The first lease ends at 15 minutes, the second at 25.
+    expect(await stateAfter(6)).toBe("sending");
+    expect(await stateAfter(10)).toBe("failed");
+  });
+
+  test("a reminder cannot be claimed once the tool is back", async () => {
+    const { t, owner, loanId } = await overdueLoan();
+    const [{ key }] = await t.mutation(internal.automation.claimOverdue, {
+      runId: "run-1",
+    });
+    await t.mutation(internal.automation.complete, {
+      key,
+      runId: "run-1",
+      outcome: "failed",
+    });
+    const claim = () =>
+      t.mutation(internal.automation.claim, { key, runId: "run-2" });
+    await owner.mutation(api.loans.markReturned, { loanId });
+    expect(await claim()).toEqual({ claimed: false });
+  });
+
+  test("a late success corrects a failure, but only from the run that held the claim", async () => {
+    const { t, requestLoan } = await setup();
+    const loanId = await requestLoan();
+    const key = `${loanId}:request_created:pending`;
+    const complete = (runId: string, outcome: "sent" | "failed") =>
+      t.mutation(internal.automation.complete, {
+        key,
+        runId,
+        outcome,
+        error: outcome === "failed" ? "no result" : undefined,
+      });
+    await t.mutation(internal.automation.claim, { key, runId: "run-1" });
+    expect(await complete("run-1", "failed")).toEqual({ updated: true });
+    expect(await complete("run-1", "failed")).toEqual({ updated: false });
+    expect(await complete("run-2", "sent")).toEqual({ updated: false });
+    expect(await complete("run-1", "sent")).toEqual({ updated: true });
+    expect(await complete("run-1", "failed")).toEqual({ updated: false });
+    const [event] = await eventsOf(t, loanId);
+    expect(event.state).toBe("sent");
+    expect(event.error).toBeUndefined();
+  });
+
+  test("an admin can send a failed notice again, but no reminder and nothing out of date", async () => {
+    const { t, owner, borrower, admin, loanId } = await overdueLoan();
+    await t.mutation(internal.automation.claimOverdue, { runId: "run-1" });
+    await t.run(async (ctx) => {
+      for (const e of await ctx.db.query("automationEvents").collect())
+        await ctx.db.patch("automationEvents", e._id, {
+          state: "failed",
+          attempts: 5,
+          error: "n8n answered 502",
+        });
+    });
+    const { events } = await admin.query(api.automation.problems, {});
+    const row = (kind: string) => events.find((e) => e.kind === kind)!;
+    const resend = (kind: string, who = admin) =>
+      who.mutation(api.automation.resend, { eventId: row(kind)._id });
+    // The request is out of date, because the loan is approved by now.
+    for (const kind of ["request_created", "overdue_reminder"]) {
+      expect(row(kind).canResend).toBe(false);
+      await expect(resend(kind)).rejects.toThrow("Only a failed notification");
+    }
+    expect(row("status_changed").canResend).toBe(true);
+    for (const u of [owner, borrower])
+      await expect(resend("status_changed", u)).rejects.toThrow("Only admins");
+    await resend("status_changed");
+    const event = (await eventsOf(t, loanId)).find(
+      (e) => e.kind === "status_changed",
+    )!;
+    expect(event).toMatchObject({ state: "queued", attempts: 0 });
+    expect(event.error).toBeUndefined();
+    // A double click must not start a second delivery.
+    await expect(resend("status_changed")).rejects.toThrow(
+      "Only a failed notification",
+    );
+  });
+
+  test("the list still warns about a double send after a resend that n8n never took", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("down", { status: 502 })),
+    );
+    const { t, admin, stranger, requestLoan } = await setup();
+    const claimed = await requestLoan();
+    const run = {
+      key: `${claimed}:request_created:pending`,
+      runId: "run-1",
+    };
+    await t.mutation(internal.automation.claim, run);
+    await t.mutation(internal.automation.complete, {
+      ...run,
+      outcome: "failed",
+    });
+    const [{ _id: eventId }] = await eventsOf(t, claimed);
+    await admin.mutation(api.automation.resend, { eventId });
+    await requestLoan(stranger);
+    await runScheduled(t);
+    const { events } = await admin.query(api.automation.problems, {});
+    // Newest first. Both failed with the same error, but only run-1 may have sent before.
+    expect(events).toMatchObject([
+      { message: "n8n answered 502", canResend: true, mayHaveArrived: false },
+      { message: "n8n answered 502", canResend: true, mayHaveArrived: true },
+    ]);
+  });
+
+  test("failed reminders do not push a notice out of the list", async () => {
+    const { t, admin, loanId } = await overdueLoan();
+    await t.run(async (ctx) => {
+      const events = await ctx.db.query("automationEvents").collect();
+      const notice = events.find((e) => e.kind === "status_changed")!;
+      await ctx.db.patch("automationEvents", notice._id, { state: "failed" });
+      for (let i = 0; i < 199; i++)
+        await ctx.db.insert("automationEvents", {
+          key: `${loanId}:overdue_reminder:${i}`,
+          loanId,
+          kind: "overdue_reminder",
+          loanStatus: "approved",
+          recipientId: notice.recipientId,
+          state: "failed",
+          attempts: 0,
+          updatedAt: NOW,
+        });
+    });
+    const { events } = await admin.query(api.automation.problems, {});
+    expect(events.filter((e) => e.canResend)).toHaveLength(1);
+  });
+
+  test("timers from before a resend do not touch the new delivery", async () => {
+    const { t, admin, requestLoan } = await setup();
+    const loanId = await requestLoan();
+    const key = `${loanId}:request_created:pending`;
+    const claim = (runId: string) =>
+      t.mutation(internal.automation.claim, { key, runId });
+    const elapse = async (seconds: number) => {
+      vi.advanceTimersByTime(seconds * 1000);
+      await t.finishInProgressScheduledFunctions();
+    };
+    await elapse(1);
+    await claim("run-1");
+    await t.mutation(internal.automation.complete, {
+      key,
+      runId: "run-1",
+      outcome: "failed",
+    });
+    await elapse(29);
+    const [{ _id: eventId }] = await eventsOf(t, loanId);
+    await admin.mutation(api.automation.resend, { eventId });
+    // The first claim check is due at 60 s. The resend has its own at 90 s.
+    await elapse(35);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect((await eventsOf(t, loanId))[0]).toMatchObject({
+      state: "queued",
+      attempts: 0,
+    });
+    // The lease of run-1 ends 15 min after its claim, while run-2 still holds the event.
+    await claim("run-2");
+    await elapse(14 * 60);
+    expect((await eventsOf(t, loanId))[0]).toMatchObject({
+      state: "sending",
+      runId: "run-2",
     });
   });
 

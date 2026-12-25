@@ -79,11 +79,14 @@ export default defineSchema({
       v.literal("sending"),
       v.literal("sent"),
       v.literal("failed"),
+      v.literal("skipped"),
     ),
     // The n8n execution that holds the claim, and when it took it.
     runId: v.optional(v.string()),
     claimedAt: v.optional(v.number()),
     attempts: v.number(),
+    // How often an admin sent it again. Missing until the first time.
+    resends: v.optional(v.number()),
     error: v.optional(v.string()),
     updatedAt: v.number(),
   })

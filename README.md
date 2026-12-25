@@ -124,7 +124,7 @@ Use two accounts, A and B. Open B in a private window.
 
 **Overdue reminder.** A loan cannot be created in the past. Either approve a loan that ends today and wait until the next UTC day, or open `npx convex dashboard` while `convex dev` runs and set `startDate` and `endDate` of an approved row in `loans` to past dates (`YYYY-MM-DD`, the start not after the end). Then open **LendLoop: overdue reminders** in n8n and run it with the **Execute** button at the bottom of the editor. It also runs daily at 08:00. There is one reminder for each loan and day, so a second run on the same day sends nothing new for a loan that was already reminded. n8n does not call the error workflow for runs that you start by hand.
 
-**Failure.** Run `docker compose stop n8n`, create a request, and wait about 15 minutes. The admin then sees the notice under **Admin**, **Automation**. Start n8n again with `docker compose start n8n`.
+**Failure.** Run `docker compose stop n8n`, create a request, and wait about 15 minutes. The admin then sees the notice under **Admin**, **Automation**. Start n8n again with `docker compose start n8n` and select **Send again** next to the notice.
 
 ## Architecture
 
@@ -143,11 +143,11 @@ flowchart LR
 
 ### The path of one notification
 
-1. **Outbox row.** The mutation that creates a request or changes a loan status writes a row to `automationEvents` in the same transaction (`enqueue` in `convex/automation.ts`). The row has a unique key, `<loanId>:<kind>:<status>`. The state is `queued`.
+1. **Outbox row.** The mutation that creates a request or changes a loan status writes a row to `automationEvents` in the same transaction (`enqueue` in `convex/automation.ts`). The row has a unique key, `<loanId>:<kind>:<status>`. The state is `queued`. In the same transaction, every event of this loan that is still `queued` becomes `skipped`, because its text is no longer true.
 2. **Signed webhook.** A scheduled action (`deliver`) posts the message to n8n. It signs `<timestamp>.loan-events.<body>` with HMAC-SHA256. n8n checks the signature over the raw body and rejects a timestamp more than 300 seconds off with a 401. A valid call gets a 202.
-3. **Claim.** n8n calls `/n8n/events/claim` with the key and its execution id. Convex sets the row to `sending` and allows only that run to send. A second delivery of the same event gets `claimed: false` and stops.
+3. **Claim.** n8n calls `/n8n/events/claim` with the key and its execution id. Convex sets the row to `sending` and allows only that run to send. A second delivery of the same event gets `claimed: false` and stops. So does a claim for a notice or reminder whose loan has since changed status. A message that a run is already sending is left alone.
 4. **Send.** The mock node builds the text.
-5. **Write-back.** n8n calls `/n8n/events/complete`. Convex accepts it only from the run that holds the claim, so repeating it changes nothing.
+5. **Write-back.** n8n calls `/n8n/events/complete`. Convex accepts it only from the run that holds the claim, so repeating it changes nothing. If the row is already `failed` and that run reports `sent` late, it becomes `sent`, because the message did go out. A late failure cannot undo `sent`.
 
 The overdue workflow is pulled instead of pushed. n8n calls `/n8n/overdue`, and Convex creates and claims the reminder rows in one step. One run handles the 200 oldest overdue loans. Newer ones get no reminder until some of those are returned.
 
@@ -155,10 +155,15 @@ The overdue workflow is pulled instead of pushed. n8n calls `/n8n/overdue`, and 
 
 - Convex tries a delivery 5 times, with waits of 10, 40, 160 and 640 seconds. A try fails when n8n is unreachable (10 second timeout), answers with an error, or does not claim the event within 60 seconds after the try started. The mutation that schedules a try also schedules this check, so a try that is lost in a Convex restart is repeated too. After the fifth failure the row is `failed`.
 - The n8n call into Convex is tried 3 times, 2 seconds apart.
-- A claim lasts 15 minutes. If a run reports nothing in that time, the row becomes `failed`.
+- A claim lasts 15 minutes, and starts again when the same run repeats its claim. If a run reports nothing in that time, the row becomes `failed`.
 - A failed n8n run triggers **LendLoop: automation errors**, which calls `/n8n/failures`. Convex stores the failure and marks the rows of that run as `failed`. If Convex is the part that is down, this report is lost and the 15 minute limit covers the claimed rows.
-- The admin sees two lists under **Admin**, **Automation**: **Failed n8n runs** (time, workflow, node, error) and **Failed notifications** (time, notice, tool, error). Each shows the latest 20. Members see **not delivered** in the activity of the loan.
-- There is no resend button. A loan notice that failed after it was claimed is not sent again. An overdue loan gets a new reminder the next day.
+- The admin sees two lists under **Admin**, **Automation**: **Failed n8n runs** (time, workflow, node, error) and **Failed notifications** (time, notice, tool, error). The first shows the latest 20, the second the latest 200. Members see **not delivered** in the activity of the loan, and **not needed any more** for a skipped event.
+- An admin can select **Send again** on a failed loan notice while the loan still has the status that the notice is about. The row goes back to `queued` with a fresh count of 5 tries. If a run had ever claimed the event, the button asks first, because the message may already have gone out. Convex never does this on its own.
+- An overdue reminder has no **Send again**. An overdue loan gets a new reminder the next day.
+
+### Removing a tool with many requests
+
+Removing a tool declines its pending requests. One Convex mutation can schedule 1000 functions and each decline schedules 2, so this runs in batches of 100. The first batch is part of the removal, and a scheduled mutation does the rest. Nobody can approve a request that still waits, because the tool is already marked as removed.
 
 ## Security and data minimization
 
@@ -184,12 +189,13 @@ Known limits:
 - Names are not verified. A member can use a neighbor's name in Clerk, and a lender sees only the name on a request, not the email.
 - Tool names are free text and public. Someone can type personal data into one.
 - The CSP allows inline scripts (`'unsafe-inline'`). Nonces would remove the static pages. React escaping is the protection against injected markup.
-- A signature is valid for 300 seconds and there is no nonce. A captured call can be replayed in that window. The claim stops a second send of an event that is `sending` or `sent`. Local traffic is plain HTTP.
-- A run that sends and then fails to report it is shown as `failed` although the message went out. A later delivery or run for the same key could send it twice. Delivery is not exactly once.
+- A signature is valid for 300 seconds and there is no nonce. A captured call can be replayed in that window. The claim stops a second send of an event that another run is `sending`, or that is `sent` or `skipped`. Local traffic is plain HTTP.
+- A run that sends and then fails to report it is shown as `failed` although the message went out, until a late report corrects it. A later delivery, run or **Send again** for the same key could send it twice. Delivery is not exactly once.
+- After **Send again**, a late success from the earlier run is refused while the row is `queued` or held by another run, so the message can go out twice.
 - n8n keeps the message, with first name and email, in its execution log. I did not configure a retention period. Its encryption key is in the same Docker volume as the credentials.
-- There is no rate limit on requests or the HTTP endpoints. A member can have 50 listings at a time, so one account cannot fill the board. Several accounts still can.
+- A member can send at most 20 borrow requests in 24 hours, cancelled and declined ones included, and can have 50 listings at a time. Several accounts can still get around both. The HTTP endpoints have no rate limit.
 - A loan stores no copy of the tool name. If the lender renames a tool, its current and past loans show the new name.
-- Lists stop at 200 rows. **Incoming requests** and the admin loan list give those rows to open loans first.
+- Lists stop at 200 rows. A failed notice behind 200 newer failures cannot be sent again from the page. **Incoming requests** and the admin loan list give those rows to open loans first.
 - Events and failures are never deleted. Deleting a Clerk account does not delete the data in Convex.
 - The app shows no contact details after approval. Neighbors arrange the handover outside the app.
 - An approved loan cannot be cancelled. The lender ends it with **Mark as returned**.
@@ -199,7 +205,7 @@ Known limits:
 ## Tests and checks
 
 ```bash
-pnpm test        # Vitest: Convex functions (access rules, loan rules, automation), n8n signatures, date formatting, color contrast, the drawing on the public page
+pnpm test        # Vitest: Convex functions (access rules, loan and event states, automation), n8n signatures, date formatting, color contrast, the drawing on the public page
 pnpm typecheck   # TypeScript
 pnpm lint        # ESLint
 pnpm build       # production build, needs .env.local
@@ -207,7 +213,33 @@ pnpm build       # production build, needs .env.local
 
 The tests run the Convex functions in memory with `convex-test`. They need no running backend, Clerk or n8n. For n8n they run only the code nodes that build and check signatures. They do not run whole workflows or a browser.
 
-The n8n workflows were also tried against the running stack: wrong and old signatures, repeated events, n8n stopped, Convex unreachable and a failing run. With the schedule set to every minute, it fired by itself and left one reminder for the overdue loan. On a local production build, Lighthouse (mobile, public page, median of 3 runs) gave 95 for performance and 100 for accessibility. A scripted browser run with three signed-in users covered one loan from listing to return, and an axe scan of every page in both themes found nothing. Not tested: a screen reader, Safari, Firefox or a real phone.
+`convex/state-machine.test.ts` checks the loan and event state changes against tables written by hand: every loan status with every action and kind of user, and every event state with claim, result, failed delivery and **Send again**. It also runs 40 seeded random sequences of 60 steps and checks the rules after each step.
+
+### Stress run
+
+```bash
+node scripts/stress/run.mjs   # about 80 s, exit code 1 when a scenario fails
+```
+
+`convex-test` runs one mutation at a time, so this script starts throwaway local Convex backends from a temporary copy of `convex/` and calls them in parallel. It needs no Clerk or n8n and does not touch your deployment. It needs macOS or Linux with `git`, `tar`, `lsof` and `ps`. The first run downloads the backend binary.
+
+Ranges over 3 runs in a row, on an Apple M4 (10 cores, 24 GB) with Node 24.10.0 and Convex CLI 1.52.0. The backend was local and n8n was a fake inside the script.
+
+| Scenario | Result | Time |
+|---|---|---|
+| 50 approvals at once for one tool | 1 wins, 49 refused | p95 103 to 116 ms |
+| 50 claims at once for one event | 1 claimed, 49 refused | p95 44 to 73 ms |
+| Remove a tool with 501 pending requests | all declined and notified | answer 36 to 37 ms, declined after 2.2 s, notified after 2.7 s |
+| The same removal on commit `c8545f3`, without batches | fails at the limit of 1000 scheduled functions, all 501 stay pending | |
+| 200 overdue loans | 200 reminders, none on a second run | first call 64 to 78 ms |
+| 200 results reported at once | all saved | p95 321 to 364 ms |
+| 4 lists at 200 rows, 10 clients, no writes (may be cached) | no errors | p95 6 to 12 ms |
+| The same while one lender edits without pause | no errors | p95 15 to 193 ms |
+| 100 events with an unreliable n8n, **all waits divided by 20** | 87 to 90 sent, 10 to 13 skipped, 0 to 1 failed, none sent twice | all settled after 46 to 59 s |
+
+A `failed` row is not strictly final: in an earlier stress run a slow fake n8n run claimed it after the last try and sent it. In another earlier run, 25 of the 200 simultaneous reports lost the connection, and I do not know why. The script now tries a broken call 3 times in total, like the n8n node, and prints it. The times do not carry over to Convex cloud, which adds network latency and plan limits. The real n8n workflows are not part of this run, and it does not cover **Send again**, the request limit or a claim that expires.
+
+Before skipped events, **Send again**, the batches and the request limit were added, the n8n workflows were also tried against the running stack: wrong and old signatures, repeated events, n8n stopped, Convex unreachable and a failing run. With the schedule set to every minute, it fired by itself and left one reminder for the overdue loan. On a local production build, Lighthouse (mobile, public page, median of 3 runs) gave 95 for performance and 100 for accessibility. A scripted browser run with three signed-in users covered one loan from listing to return, and an axe scan of every page in both themes found nothing. Not tested: a screen reader, Safari, Firefox or a real phone.
 
 ## What I would change for production
 
@@ -215,9 +247,9 @@ The n8n workflows were also tried against the running stack: wrong and old signa
 - **Environments:** separate Clerk and Convex instances for production, with their own keys and secrets.
 - **Secret rotation:** accept the old and the new HMAC secret for a short overlap, and rotate on a schedule. Add a nonce if replays matter.
 - **Membership:** invitations or an approval step before a new account can see members' listings.
-- **Rate limits:** on requests, listings and the signed HTTP endpoints.
+- **Rate limits:** on the signed HTTP endpoints and other writes, and limits that several accounts cannot get around.
 - **Pagination:** `usePaginatedQuery` instead of the 200-row caps, and a cursor loop in the overdue job.
-- **Notifications:** a real email provider in place of the mock node, with its message id as an idempotency key, bounce handling, an opt-out and a resend button for admins.
+- **Notifications:** a real email provider in place of the mock node, with its message id as an idempotency key, bounce handling and an opt-out.
 - **Monitoring:** alerts on failed events and on a missing daily run, plus error tracking for the app.
 - **Retention:** delete old `automationEvents` and `automationFailures` on a schedule, and prune n8n execution data.
 - **Account deletion:** a Clerk webhook that removes or anonymizes the user's row and listings.

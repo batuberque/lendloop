@@ -1,6 +1,8 @@
 import { ConvexError, v } from "convex/values";
+import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
+  internalMutation,
   mutation,
   query,
   type MutationCtx,
@@ -11,6 +13,11 @@ import { requireAdmin, requireUser } from "./lib/auth";
 import { assertLoanRange, isoDay } from "./lib/dates";
 
 const LIMIT = 200;
+// Every request sends an email to a lender, so one member must not be able to flood them.
+const MAX_REQUESTS_PER_DAY = 20;
+const DAY_MS = 24 * 60 * 60 * 1000;
+// One mutation can schedule 1000 functions, and each decline schedules 2.
+const DECLINE_BATCH = 100;
 
 /** Every status change goes through here, so no change can miss its notification. */
 async function changeStatus(
@@ -29,15 +36,27 @@ async function changeStatus(
   });
 }
 
+/** The tool is already marked as removed, so nobody can approve the requests that wait for a later batch. */
 export async function declinePending(ctx: MutationCtx, toolId: Id<"tools">) {
   const pending = await ctx.db
     .query("loans")
     .withIndex("by_tool_status", (q) =>
       q.eq("toolId", toolId).eq("status", "pending"),
     )
-    .collect();
+    .take(DECLINE_BATCH);
   for (const loan of pending) await changeStatus(ctx, loan, "declined");
+  if (pending.length === DECLINE_BATCH)
+    await ctx.scheduler.runAfter(0, internal.loans.declineRest, { toolId });
 }
+
+export const declineRest = internalMutation({
+  args: { toolId: v.id("tools") },
+  returns: v.null(),
+  handler: async (ctx, { toolId }) => {
+    await declinePending(ctx, toolId);
+    return null;
+  },
+});
 
 export const request = mutation({
   args: { toolId: v.id("tools"), startDate: v.string(), endDate: v.string() },
@@ -67,6 +86,16 @@ export const request = mutation({
         "You already have a pending request for this tool.",
       );
     }
+    const recent = await ctx.db
+      .query("loans")
+      .withIndex("by_borrower", (q) =>
+        q.eq("borrowerId", me._id).gt("_creationTime", Date.now() - DAY_MS),
+      )
+      .take(MAX_REQUESTS_PER_DAY);
+    if (recent.length === MAX_REQUESTS_PER_DAY)
+      throw new ConvexError(
+        `You can send at most ${MAX_REQUESTS_PER_DAY} requests in 24 hours.`,
+      );
     const loanId = await ctx.db.insert("loans", {
       toolId,
       ownerId: tool.ownerId,
