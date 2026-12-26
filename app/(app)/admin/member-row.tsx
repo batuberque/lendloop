@@ -2,9 +2,10 @@
 
 import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
+import { ErrorText } from "@/components/error-text";
+import { PendingButton } from "@/components/pending-button";
 import { Row } from "@/components/row";
 import { TrustedBadge } from "@/components/status-badge";
-import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import { useSubmit } from "@/lib/use-submit";
 
@@ -23,9 +24,10 @@ export function MemberRow({
       badge={trustedLender && <TrustedBadge />}
       actions={
         <>
-          <Button
+          <PendingButton
             variant="outline"
-            disabled={pending}
+            pending={pending}
+            aria-label={`${trustedLender ? "Remove trusted mark" : "Mark as trusted"}: ${name}`}
             onClick={(e) => {
               // The second click of a double click would undo the first one.
               if (e.detail > 1) return;
@@ -37,16 +39,10 @@ export function MemberRow({
               );
             }}
           >
-            {pending
-              ? "Saving…"
-              : trustedLender
-                ? "Remove trusted mark"
-                : "Mark as trusted"}
-          </Button>
+            {trustedLender ? "Remove trusted mark" : "Mark as trusted"}
+          </PendingButton>
           {error && (
-            <p role="alert" className="text-destructive">
-              {error}
-            </p>
+            <ErrorText>{error}</ErrorText>
           )}
         </>
       }

@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/empty-state";
 import { FilterLinks } from "@/components/filter-links";
 import { ListLimit, ToolGrid } from "@/components/list";
 import { ListSkeleton } from "@/components/list-skeleton";
+import { TextLink } from "@/components/text-link";
 import { ToolCard } from "@/components/tool-card";
 import { Button } from "@/components/ui/button";
 import { UserGate } from "@/components/user-gate";
@@ -62,18 +63,17 @@ function ToolList({ category }: { category?: Category }) {
       <EmptyState
         title={`No tools in ${CATEGORY_LABELS[category]} yet.`}
         action={
-          <Link
-            href="/tools"
-            scroll={false}
-            className="inline-flex items-center text-sm text-brand underline focus-visible:outline-2 focus-visible:outline-offset-2 pointer-coarse:min-h-11"
-          >
-            Show all tools
-          </Link>
+          <TextLink asChild>
+            <Link href="/tools" scroll={false} transitionTypes={["filter"]}>
+              Show all tools
+            </Link>
+          </TextLink>
         }
       />
     ) : (
       <EmptyState
-        title="No tools yet. List the first one."
+        title="No tools yet."
+        text="List the first one."
         action={
           <Button asChild>
             <Link href="/listings" transitionTypes={["nav", "nav-forward"]}>
@@ -119,13 +119,15 @@ function ToolItem({ tool, requested }: { tool: Tool; requested: boolean }) {
       if (!tool.available) return undefined;
       if (requested) {
         return (
-          <Link
-            href="/requests"
-            transitionTypes={["nav"]}
-            className="inline-flex items-center font-medium text-brand underline focus-visible:outline-2 focus-visible:outline-offset-2 pointer-coarse:min-h-11"
-          >
-            View request
-          </Link>
+          <TextLink asChild>
+            <Link
+              href="/requests"
+              transitionTypes={["nav", "nav-forward"]}
+              aria-label={`View request: ${tool.name}`}
+            >
+              View request
+            </Link>
+          </TextLink>
         );
       }
     }

@@ -4,14 +4,15 @@ import { useMutation, useQuery } from "convex/react";
 import { useSearchParams } from "next/navigation";
 import { ConfirmButton } from "@/components/confirm-button";
 import { EmptyState } from "@/components/empty-state";
+import { ErrorText } from "@/components/error-text";
 import { FilterLinks } from "@/components/filter-links";
 import { ListLimit, ListSection } from "@/components/list";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { LoanRow } from "@/components/loan-row";
 import { PageHeader } from "@/components/page-header";
 import { PageNotFound } from "@/components/page-not-found";
+import { PendingButton } from "@/components/pending-button";
 import { Row } from "@/components/row";
-import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { eventLabel, formatTime, loanState } from "@/lib/format";
@@ -85,8 +86,9 @@ function Listings() {
             action={
               <ConfirmButton
                 label="Remove"
+                name={`Remove: ${tool.name}`}
                 title={`Remove "${tool.name}"?`}
-                text="Neighbors won't see it any more. Pending requests will be declined. A running loan stays open until it is returned."
+                text="Neighbors won’t see it any more. Pending requests will be declined. A running loan stays open until it is returned."
                 confirmLabel="Remove listing"
                 done={`${tool.name} is removed.`}
                 run={() => remove({ toolId: tool._id })}
@@ -125,6 +127,7 @@ function Automation() {
     <div className="grid gap-10">
       <Failures
         title="Failed n8n runs"
+        max={20}
         rows={runs.map(({ _id, at, where, message }) => ({
           _id,
           at,
@@ -183,18 +186,16 @@ function ResendButton({
     );
   return (
     <>
-      <Button
+      <PendingButton
         variant="outline"
         aria-label={name}
-        disabled={pending}
+        pending={pending}
         onClick={() => submit(run, done)}
       >
-        {pending ? "Saving…" : "Send again"}
-      </Button>
+        Send again
+      </PendingButton>
       {error && (
-        <p role="alert" className="text-destructive">
-          {error}
-        </p>
+        <ErrorText>{error}</ErrorText>
       )}
     </>
   );
@@ -208,7 +209,16 @@ type Failure = {
   actions?: React.ReactNode;
 };
 
-function Failures({ title, rows }: { title: string; rows: Failure[] }) {
+function Failures({
+  title,
+  rows,
+  max,
+}: {
+  title: string;
+  rows: Failure[];
+  /** The limit of the query, when it is not the usual one. */
+  max?: number;
+}) {
   if (rows.length === 0) return null;
   return (
     <div className="tabular-nums">
@@ -227,7 +237,7 @@ function Failures({ title, rows }: { title: string; rows: Failure[] }) {
           </Row>
         ))}
       </ListSection>
-      <ListLimit count={rows.length} max={20} />
+      <ListLimit count={rows.length} max={max} />
     </div>
   );
 }

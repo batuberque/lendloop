@@ -11,6 +11,10 @@ export const LIST_ITEM_MOTION = {
   default: "list-item",
 };
 
+/** The box of a card in a `ToolGrid`: the board on the left on a phone, on top from `sm`. */
+export const TOOL_CARD =
+  "grid min-w-0 grid-cols-[5.5rem_minmax(0,1fr)] rounded-xl bg-card p-1.5";
+
 /** The grid of `ToolCard`. */
 export function ToolGrid({ children }: { children: React.ReactNode }) {
   return (

@@ -3,10 +3,11 @@
 import { useMutation, useQuery } from "convex/react";
 import { ConfirmButton } from "@/components/confirm-button";
 import { EmptyState } from "@/components/empty-state";
+import { ErrorText } from "@/components/error-text";
 import { ListLimit, ListSection } from "@/components/list";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { LoanRow } from "@/components/loan-row";
-import { Button } from "@/components/ui/button";
+import { PendingButton } from "@/components/pending-button";
 import { api } from "@/convex/_generated/api";
 import { formatDay, loanState, utcToday, type Loan } from "@/lib/format";
 import { useLive } from "@/lib/use-live";
@@ -17,7 +18,10 @@ export function IncomingRequests() {
   if (!loans) return <ListSkeleton section />;
   if (loans.length === 0) {
     return (
-      <EmptyState title="No requests yet. They appear here when a neighbor wants one of your tools." />
+      <EmptyState
+        title="No requests yet."
+        text="They appear here when a neighbor wants one of your tools."
+      />
     );
   }
 
@@ -79,8 +83,10 @@ function AnswerActions({ loan }: { loan: Loan }) {
   return (
     <>
       {!expired && (
-        <Button
-          disabled={pending || loan.toolBooked}
+        <PendingButton
+          pending={pending}
+          disabled={loan.toolBooked}
+          aria-label={`Approve: ${loan.toolName} for ${loan.borrowerName}`}
           onClick={() =>
             submit(
               () => decide({ loanId: loan._id, approve: true }),
@@ -88,13 +94,14 @@ function AnswerActions({ loan }: { loan: Loan }) {
             )
           }
         >
-          {pending ? "Approving…" : "Approve"}
-        </Button>
+          Approve
+        </PendingButton>
       )}
       <ConfirmButton
         label="Decline"
-        title={`Decline ${loan.borrowerName}'s request?`}
-        text="You can't undo this."
+        name={`Decline: ${loan.toolName} for ${loan.borrowerName}`}
+        title={`Decline ${loan.borrowerName}’s request for "${loan.toolName}"?`}
+        text="You can’t undo this."
         confirmLabel="Decline request"
         done="Request declined."
         run={() => decide({ loanId: loan._id, approve: false })}
@@ -106,9 +113,7 @@ function AnswerActions({ loan }: { loan: Loan }) {
         </p>
       )}
       {error && (
-        <p role="alert" className="text-destructive">
-          {error}
-        </p>
+        <ErrorText>{error}</ErrorText>
       )}
     </>
   );
@@ -119,22 +124,22 @@ function ReturnAction({ loan }: { loan: Loan }) {
   const { pending, error, submit } = useSubmit();
   const run = () => markReturned({ loanId: loan._id });
   const today = utcToday();
+  const returnName = `Mark as returned: ${loan.toolName} from ${loan.borrowerName}`;
 
   // On or after the last day there is nothing to confirm.
   if (today >= loan.endDate) {
     return (
       <>
-        <Button
+        <PendingButton
           variant="outline"
-          disabled={pending}
+          pending={pending}
+          aria-label={returnName}
           onClick={() => submit(run, "Marked as returned.")}
         >
-          {pending ? "Saving…" : "Mark as returned"}
-        </Button>
+          Mark as returned
+        </PendingButton>
         {error && (
-          <p role="alert" className="text-destructive">
-            {error}
-          </p>
+          <ErrorText>{error}</ErrorText>
         )}
       </>
     );
@@ -142,7 +147,8 @@ function ReturnAction({ loan }: { loan: Loan }) {
   return (
     <ConfirmButton
       label="Mark as returned"
-      title="End this loan early?"
+      name={returnName}
+      title={`End the loan of "${loan.toolName}" early?`}
       text={
         today < loan.startDate
           ? "It has not started yet. Ending it makes the tool available again."

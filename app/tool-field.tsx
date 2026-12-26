@@ -1,7 +1,7 @@
 "use client";
 
 import { PauseIcon, PlayIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { DRAWINGS } from "@/components/tool-board";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,8 +17,10 @@ export default function ToolField() {
   const field = useRef<ReturnType<typeof startField>>(undefined);
   const [paused, setPaused] = useState(false);
 
+  // Next hides a page that was left and starts its effects again later, but keeps the choice of the visitor.
+  const start = useEffectEvent(() => startField(root.current!, paused));
   useEffect(() => {
-    field.current = startField(root.current!);
+    field.current = start();
     return field.current?.stop;
   }, []);
 
@@ -43,13 +45,17 @@ export default function ToolField() {
         aria-label={
           paused ? "Play background animation" : "Pause background animation"
         }
-        className="absolute top-full right-0 text-muted-foreground motion-reduce:hidden"
+        className="absolute top-full right-0 motion-reduce:hidden"
         onClick={() => {
           field.current?.setPaused(!paused);
           setPaused(!paused);
         }}
       >
-        {paused ? <PlayIcon /> : <PauseIcon />}
+        {paused ? (
+          <PlayIcon className="text-muted-foreground" />
+        ) : (
+          <PauseIcon className="text-muted-foreground" />
+        )}
       </Button>
     </>
   );
@@ -63,7 +69,7 @@ const EDGE = 1;
 const FULL = 2;
 
 /** Draws into the canvas of `root`, outside React. The shapes are the icons next to the canvas. */
-function startField(root: HTMLElement) {
+function startField(root: HTMLElement, paused: boolean) {
   const icons = root.querySelectorAll("svg");
   const canvas = root.querySelector("canvas")!;
   const context = canvas.getContext("2d");
@@ -71,7 +77,6 @@ function startField(root: HTMLElement) {
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const darkTheme = matchMedia("(prefers-color-scheme: dark)");
 
-  let paused = false;
   let onScreen = true;
   let frame = 0;
   let timer = 0;
@@ -208,6 +213,11 @@ function startField(root: HTMLElement) {
     setPaused(value: boolean) {
       paused = value;
       update();
+      // Who presses Play sees the next tool at once, not after the usual rest.
+      if (!paused && onScreen && !reducedMotion.matches) {
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(change);
+      }
     },
     stop() {
       cancelAnimationFrame(frame);

@@ -18,7 +18,7 @@ export function MyListings() {
   if (tools.length === 0) {
     return (
       <EmptyState
-        title="You haven't listed anything yet."
+        title="You haven’t listed anything yet."
         text="Lend a tool you rarely use."
       />
     );
@@ -41,6 +41,7 @@ export function MyListings() {
                 <ToolFormDialog tool={tool} />
                 <ConfirmButton
                   label="Delete"
+                  name={`Delete: ${tool.name}`}
                   title={`Delete "${tool.name}"?`}
                   text="Pending requests for it will be declined."
                   confirmLabel="Delete listing"

@@ -15,6 +15,11 @@
 :root {
   color-scheme: light dark;
   --radius: 0.625rem;
+  /* Leaves, appears, travels, and a tool on its board. */
+  --time-exit: 130ms;
+  --time-enter: 200ms;
+  --time-move: 220ms;
+  --time-tool: 280ms;
   --background: light-dark(#e0e3e8, #0b131f);
   --card: light-dark(#f0f2f5, #141e2e);
   --fill: light-dark(#ced3db, #253246);
@@ -31,6 +36,7 @@
   --positive-tint: light-dark(#bee7c8, #183a21);
   --warning-tint: light-dark(#f2d9ac, #452b09);
   --primary-foreground: light-dark(#f3f5f8, #0b131f);
+  --scrim: #040912;
 }
 :root[data-theme="light"] {
   color-scheme: light;
@@ -65,7 +71,7 @@
   --color-positive-tint: var(--positive-tint);
   --color-warning: var(--warning);
   --color-warning-tint: var(--warning-tint);
-  --color-scrim: rgb(4 9 18 / 0.5);
+  --color-scrim: color-mix(in srgb, var(--scrim) 50%, transparent);
   --container-page: 66.75rem;
   --tracking-display: -0.025em;
   --tracking-title: -0.01em;
@@ -88,11 +94,17 @@
   html {
     scrollbar-gutter: stable;
     background: var(--background);
-    transition: background-color 200ms var(--ease-out);
+    transition: background-color var(--time-enter) var(--ease-out);
   }
   /* The scrim of a dialog cannot cover that space, so the page behind it takes the mixed color. */
   html:has(.bg-scrim[data-state="open"], .cl-modalBackdrop) {
-    background: color-mix(in srgb, rgb(4 9 18), var(--background));
+    background: color-mix(in srgb, var(--scrim), var(--background));
+  }
+  /* Two quick taps, for example on the next month, must not zoom the page. */
+  a,
+  button,
+  summary {
+    touch-action: manipulation;
   }
   a {
     text-decoration-thickness: 0.09em;
@@ -124,9 +136,13 @@
       height: anchor-size(height);
       background: var(--foreground);
       /* Not the right edge: it depends on the width of the list, so it would jump when the window changes. */
-      transition: 220ms var(--ease-move);
+      transition: var(--time-move) var(--ease-move);
       transition-property: top, left, width;
 
+      /* High contrast modes replace every other background, and the current link would look like the rest. */
+      @media (forced-colors: active) {
+        background: Highlight;
+      }
       @media (prefers-reduced-motion: reduce) {
         transition: none;
       }
@@ -135,14 +151,14 @@
 
   /* A tool is lifted off its place, and settles back into it. */
   .board-tool {
-    transition: 280ms var(--ease-out);
+    transition: var(--time-tool) var(--ease-out);
     transition-property: opacity, translate, scale;
 
     &[data-away] {
       opacity: 0;
       translate: 0 -8px;
       scale: 1.08;
-      transition-duration: 200ms;
+      transition-duration: var(--time-enter);
       transition-timing-function: ease, var(--ease-out), var(--ease-out);
       /* The lift is seen before the fade. */
       transition-delay: 40ms, 0s, 0s;
@@ -151,7 +167,7 @@
 
   /* The tools drop into the public board one after the other. */
   .board-fill .board-tool {
-    animation: drop-in 300ms var(--ease-out) calc(var(--place) * 40ms) backwards;
+    animation: drop-in var(--time-tool) var(--ease-out) calc(var(--place) * 40ms) backwards;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -167,7 +183,7 @@
 
   /* Of dialogs and popups. Transitions, so that they can turn around halfway. Radix waits only for an animation, so `stay` holds it. */
   .dialog-motion {
-    transition: 200ms var(--ease-out);
+    transition: var(--time-enter) var(--ease-out);
     transition-property: opacity, scale;
     view-transition-name: match-element;
 
@@ -178,8 +194,8 @@
       opacity: 0;
       /* Radix sets it inline. */
       pointer-events: none !important;
-      transition-duration: 130ms;
-      animation: stay 130ms;
+      transition-duration: var(--time-exit);
+      animation: stay var(--time-exit);
     }
   }
 
@@ -196,7 +212,7 @@
   /* A column of digits that rolls to the current one. */
   .digit {
     display: block;
-    transition: translate 260ms var(--ease-move);
+    transition: translate var(--time-move) var(--ease-move);
 
     @media (prefers-reduced-motion: reduce) {
       transition: none;
@@ -266,7 +282,7 @@
   pointer-events: none;
 }
 ::view-transition-group(.list-item) {
-  animation-duration: 220ms;
+  animation-duration: var(--time-move);
   animation-timing-function: var(--ease-move);
 }
 /* The new state shows at once, without a crossfade. It is live, so a tool is seen leaving its board. */
@@ -277,7 +293,7 @@
 ::view-transition-new(.list-item) {
   animation: none;
   /* Items that cross each other keep the gap of the resting rows. */
-  border-radius: 14px;
+  border-radius: var(--radius-xl);
   box-shadow: 0 0 0 8px var(--background);
 }
 /* Pages lie side by side in the order of the menu. The old one leaves quickly, the new one comes from its side. */
@@ -299,11 +315,12 @@
 }
 ::view-transition-new(.page-forward),
 ::view-transition-new(.page-back) {
-  animation: 220ms var(--ease-out) 60ms both page-in;
+  animation: var(--time-move) var(--ease-out) 60ms both page-in;
 }
 /* Only a change of theme takes the whole page, and then nothing else moves. */
 :root[data-theme-change] {
   view-transition-name: root;
+  transition: none;
 
   & * {
     view-transition-name: none !important;
@@ -325,13 +342,13 @@
 ::view-transition-old(.list-item):only-child {
   opacity: 1;
   animation:
-    130ms ease-out both fade-out,
-    130ms ease-out both shrink-out;
+    var(--time-exit) ease-out both fade-out,
+    var(--time-exit) ease-out both shrink-out;
 }
 ::view-transition-new(.list-item):only-child {
   animation:
-    200ms ease-out 80ms both fade-in,
-    200ms var(--ease-out) 80ms both shrink-in;
+    var(--time-enter) ease-out 80ms both fade-in,
+    var(--time-enter) var(--ease-out) 80ms both shrink-in;
 }
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-old(*),
@@ -342,9 +359,9 @@
     animation-duration: 0s;
   }
   ::view-transition-old(.list-item):only-child {
-    animation: 130ms fade-out both;
+    animation: var(--time-exit) fade-out both;
   }
   ::view-transition-new(.list-item):only-child {
-    animation: 130ms fade-in both;
+    animation: var(--time-exit) fade-in both;
   }
 }

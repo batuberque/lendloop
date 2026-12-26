@@ -23,7 +23,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         theme="system"
         className="[view-transition-name:toaster]"
         style={toastColors}
-        toastOptions={{ style: { boxShadow: "none" } }}
+        toastOptions={{
+          style: { boxShadow: "none" },
+          // Sonner shows the focus only with a shadow. Important, because its styles are not in a cascade layer.
+          className:
+            "focus-visible:outline-2! focus-visible:outline-offset-2! focus-visible:outline-ring!",
+        }}
       />
     </ConvexClientProvider>
   );

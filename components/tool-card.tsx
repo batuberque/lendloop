@@ -1,7 +1,7 @@
 import { ChevronDownIcon } from "lucide-react";
 import { ViewTransition } from "react";
 import { CATEGORY_LABELS, CONDITION_LABELS, type Tool } from "@/lib/format";
-import { LIST_ITEM_MOTION } from "./list";
+import { LIST_ITEM_MOTION, TOOL_CARD } from "./list";
 import { AvailabilityBadge, TrustedBadge } from "./status-badge";
 import { ToolBoard } from "./tool-board";
 
@@ -15,7 +15,7 @@ export function ToolCard({
 }) {
   return (
     <ViewTransition default={LIST_ITEM_MOTION}>
-      <li className="grid min-w-0 grid-cols-[5.5rem_minmax(0,1fr)] content-start rounded-xl bg-card p-1.5 sm:flex sm:flex-col">
+      <li className={`${TOOL_CARD} content-start sm:flex sm:flex-col`}>
         <ToolBoard
           category={tool.category}
           available={tool.available}
@@ -64,7 +64,7 @@ function Description({ text }: { text: string }) {
   }
   return (
     <details className="group col-span-2 px-2.5 pt-3 text-sm">
-      <summary className="flex cursor-pointer list-none items-end gap-1 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden">
+      <summary className="flex cursor-pointer list-none items-end gap-1 rounded-md active:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden">
         <span
           className={`line-clamp-3 min-w-0 group-open:line-clamp-none ${textClass}`}
         >

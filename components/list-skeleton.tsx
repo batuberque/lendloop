@@ -1,4 +1,4 @@
-import { ToolGrid } from "./list";
+import { TOOL_CARD, ToolGrid } from "./list";
 import { Skeleton } from "./ui/skeleton";
 
 type Props = {
@@ -49,7 +49,7 @@ function CardShapes() {
       {Array.from({ length: 6 }, (_, i) => (
         <li
           key={i}
-          className="grid grid-cols-[5.5rem_minmax(0,1fr)] rounded-xl bg-card p-1.5 sm:block"
+          className={`${TOOL_CARD} sm:block`}
         >
           <div className="h-22 rounded-md bg-background sm:h-28" />
           <div className="self-center px-3 sm:px-2.5 sm:pt-4">
@@ -63,9 +63,9 @@ function CardShapes() {
           <div className="col-span-2 flex h-8 items-end px-2.5">
             <Skeleton className="h-3 w-full" />
           </div>
-          <div className="col-span-2 flex h-15.5 items-end justify-between px-2.5 pb-2.5">
+          <div className="col-span-2 flex h-15.5 items-end justify-between px-2.5 pb-2.5 pointer-coarse:h-17.5">
             <Skeleton className="h-3 w-24" />
-            <Skeleton className="h-9 w-36 rounded-full" />
+            <Skeleton className="h-9 w-36 rounded-full pointer-coarse:h-11" />
           </div>
         </li>
       ))}

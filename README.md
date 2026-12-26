@@ -165,6 +165,20 @@ The overdue workflow is pulled instead of pushed. n8n calls `/n8n/overdue`, and 
 
 Removing a tool declines its pending requests. One Convex mutation can schedule 1000 functions and each decline schedules 2, so this runs in batches of 100. The first batch is part of the removal, and a scheduled mutation does the rest. Nobody can approve a request that still waits, because the tool is already marked as removed.
 
+## Design system
+
+[DESIGN.md](DESIGN.md) says what each color, type style, duration and component is for, and when not to use it. The values are in `app/globals.css`. Only the two page colors are repeated, in `app/layout.tsx` for the bar of the browser, and a test compares them.
+
+![Kitchen sink page: buttons and fields in their normal, disabled and error states](screenshots/kitchen-sink.png)
+
+The page `/kitchen-sink` shows the whole system with the real components: colors with their measured contrast, type, motion, every component in the states that can break it, and one complete screen. It uses sample data, but its **List a tool** form is the real one and adds a listing. To see it, run `pnpm dev`, sign in and open <http://localhost:3000/kitchen-sink>. In production the route answers with a 404.
+
+Three checks keep the code and the system together:
+
+- `pnpm lint` refuses a primitive whose size, color or shape is changed from outside, raw `<button>`, `<input>`, `<select>` and `<textarea>` elements, date fields of the browser, and links to another page without a direction for the page transition. The message says what to use instead.
+- `lib/design.test.ts` fails when a color role or a component is missing in `DESIGN.md`, when a component is not on the kitchen sink page, when a screen uses a raw color, when a light surface gets close to white, when a page header has no theme switch, or when something moves on scroll or grows on hover.
+- `lib/theme.test.ts` checks the contrast of both themes against WCAG AA.
+
 ## Security and data minimization
 
 | Decision | Reason |
@@ -205,7 +219,7 @@ Known limits:
 ## Tests and checks
 
 ```bash
-pnpm test        # Vitest: Convex functions (access rules, loan and event states, automation), n8n signatures, date formatting, color contrast, the drawing on the public page
+pnpm test        # Vitest: Convex functions (access rules, loan and event states, automation), n8n signatures, date formatting, color contrast, the design system, the drawing on the public page
 pnpm typecheck   # TypeScript
 pnpm lint        # ESLint
 pnpm build       # production build, needs .env.local
@@ -239,7 +253,9 @@ Ranges over 3 runs in a row, on an Apple M4 (10 cores, 24 GB) with Node 24.10.0 
 
 A `failed` row is not strictly final: in an earlier stress run a slow fake n8n run claimed it after the last try and sent it. In another earlier run, 25 of the 200 simultaneous reports lost the connection, and I do not know why. The script now tries a broken call 3 times in total, like the n8n node, and prints it. The times do not carry over to Convex cloud, which adds network latency and plan limits. The real n8n workflows are not part of this run, and it does not cover **Send again**, the request limit or a claim that expires.
 
-Before skipped events, **Send again**, the batches and the request limit were added, the n8n workflows were also tried against the running stack: wrong and old signatures, repeated events, n8n stopped, Convex unreachable and a failing run. With the schedule set to every minute, it fired by itself and left one reminder for the overdue loan. On a local production build, Lighthouse (mobile, public page, median of 3 runs) gave 95 for performance and 100 for accessibility. A scripted browser run with three signed-in users covered one loan from listing to return, and an axe scan of every page in both themes found nothing. Not tested: a screen reader, Safari, Firefox or a real phone.
+Before skipped events, **Send again**, the batches and the request limit were added, the n8n workflows were also tried against the running stack: wrong and old signatures, repeated events, n8n stopped, Convex unreachable and a failing run. With the schedule set to every minute, it fired by itself and left one reminder for the overdue loan.
+
+On 2026-12-26, with Convex and n8n running, a scripted browser run with two signed-in users covered one loan from listing to return, and its request and approval notices reached `sent`. On a local production build, an axe scan of every page and of the two form dialogs found nothing (pages in both themes, each dialog in one), and Lighthouse (mobile, public page, median of 3 runs) gave 95 for performance and 100 for accessibility. Not tested: a screen reader, Safari, Firefox or a real phone.
 
 ## What I would change for production
 

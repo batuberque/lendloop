@@ -23,7 +23,8 @@ export function MyRequests() {
   if (loans.length === 0) {
     return (
       <EmptyState
-        title="No requests yet. Find a tool to borrow."
+        title="No requests yet."
+        text="Find a tool to borrow."
         action={
           <Button asChild>
             <Link href="/tools" transitionTypes={["nav", "nav-back"]}>
@@ -55,7 +56,8 @@ export function MyRequests() {
               loanState(loan) === "pending" && (
                 <ConfirmButton
                   label="Cancel request"
-                  title="Cancel your request?"
+                  name={`Cancel request: ${loan.toolName}`}
+                  title={`Cancel your request for "${loan.toolName}"?`}
                   text="You can send a new one later."
                   confirmLabel="Cancel request"
                   done="Request cancelled."

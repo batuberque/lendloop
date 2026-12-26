@@ -55,7 +55,7 @@ export function FilterLinks({ label, param, options, current }: Props) {
               className={`inline-flex h-9 items-center rounded-full px-4 text-sm font-medium transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 pointer-coarse:h-11 ${
                 option.value === current
                   ? "text-primary-foreground not-supports-[anchor-name:--a]:bg-primary"
-                  : "text-muted-foreground hover:text-foreground"
+                  : "text-muted-foreground hover:text-foreground active:text-foreground"
               }`}
             >
               {option.label}

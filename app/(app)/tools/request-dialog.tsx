@@ -3,6 +3,8 @@
 import { useMutation } from "convex/react";
 import { useId, useRef, useState } from "react";
 import { DateField } from "@/components/date-field";
+import { ErrorText } from "@/components/error-text";
+import { PendingButton } from "@/components/pending-button";
 import { TrustedBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -46,7 +48,9 @@ export function RequestDialog({ tool, open, onOpenChange }: Props) {
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="outline">Request to borrow</Button>
+        <Button variant="outline" aria-label={`Request to borrow: ${tool.name}`}>
+          Request to borrow
+        </Button>
       </DialogTrigger>
       {/* The content mounts with each opening, so the form starts fresh. */}
       <DialogContent>
@@ -136,18 +140,15 @@ function RequestForm({
             Up to {MAX_LOAN_DAYS} days. Same-day loans are fine.
           </p>
         </div>
-        {end && (
-          <p className="font-medium tabular-nums">
-            {formatRange(start, end)}, {formatDayCount(start, end)}
-          </p>
-        )}
+        {/* Always there, so the dialog does not move when the last day is chosen. Only dates in two years can need a second line, on a narrow phone. */}
+        <p className="min-h-lh font-medium tabular-nums">
+          {end && `${formatRange(start, end)}, ${formatDayCount(start, end)}`}
+        </p>
         <p className="max-w-[65ch] text-pretty wrap-break-word text-muted-foreground">
           {tool.ownerName} will approve or decline. You can cancel until then.
         </p>
         {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
+          <ErrorText>{error}</ErrorText>
         )}
         <DialogFooter>
           <DialogClose asChild>
@@ -155,9 +156,13 @@ function RequestForm({
               Go back
             </Button>
           </DialogClose>
-          <Button type="submit" disabled={pending}>
-            {pending ? "Sending…" : "Send request"}
-          </Button>
+          <PendingButton
+            type="submit"
+            pending={pending}
+            pendingLabel="Sending…"
+          >
+            Send request
+          </PendingButton>
         </DialogFooter>
       </form>
     </>

@@ -11,7 +11,7 @@ export default function PageError({
 }) {
   return (
     <div role="alert">
-      <PageHeader title="We couldn't load this page." />
+      <PageHeader title="We couldn’t load this page." />
       <Button onClick={() => retry()}>Try again</Button>
     </div>
   );

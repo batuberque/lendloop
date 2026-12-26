@@ -2,6 +2,8 @@
 
 import { useMutation } from "convex/react";
 import { useId, useLayoutEffect, useState } from "react";
+import { ErrorText } from "@/components/error-text";
+import { PendingButton } from "@/components/pending-button";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -45,12 +47,23 @@ export function ToolFormDialog({ tool }: { tool?: Tool }) {
       }}
     >
       <DialogTrigger asChild>
-        <Button variant={tool ? "outline" : "default"}>
+        <Button
+          variant={tool ? "outline" : "default"}
+          aria-label={tool && `Edit: ${tool.name}`}
+        >
           {tool ? "Edit" : "List a tool"}
         </Button>
       </DialogTrigger>
       {/* The content mounts with each opening, so the fields start fresh. */}
-      <DialogContent aria-describedby={undefined}>
+      <DialogContent
+        aria-describedby={undefined}
+        onOpenAutoFocus={(event) => {
+          // On touch, a focused field opens the keyboard over the rest of the form.
+          if (!matchMedia("(pointer: coarse)").matches) return;
+          event.preventDefault();
+          (event.currentTarget as HTMLElement).focus();
+        }}
+      >
         <ToolForm
           tool={tool}
           submission={submission}
@@ -150,14 +163,12 @@ function ToolForm({
             aria-describedby={`${id}-hint`}
           />
           <p id={`${id}-hint`} className="text-sm text-muted-foreground">
-            All members can read this. Don&apos;t add your address or phone
+            All members can read this. Don’t add your address or phone
             number.
           </p>
         </div>
         {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
+          <ErrorText>{error}</ErrorText>
         )}
         <DialogFooter>
           <DialogClose asChild>
@@ -165,9 +176,9 @@ function ToolForm({
               Go back
             </Button>
           </DialogClose>
-          <Button type="submit" disabled={pending}>
-            {pending ? "Saving…" : tool ? "Save changes" : "List tool"}
-          </Button>
+          <PendingButton type="submit" pending={pending}>
+            {tool ? "Save changes" : "List tool"}
+          </PendingButton>
         </DialogFooter>
       </form>
     </>

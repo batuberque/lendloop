@@ -117,7 +117,18 @@ const localTime = new Intl.DateTimeFormat("en-GB", {
   hour: "2-digit",
   minute: "2-digit",
 });
-export const formatTime = (ms: number) => localTime.format(ms);
+const localTimeWithYear = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+export const formatTime = (ms: number) =>
+  (new Date(ms).getFullYear() === new Date().getFullYear()
+    ? localTime
+    : localTimeWithYear
+  ).format(ms);
 
 export function eventLabel({
   kind,

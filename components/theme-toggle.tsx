@@ -5,6 +5,18 @@ import { Button } from "./ui/button";
 
 let running: ViewTransition | undefined;
 
+/** Colors the bar of the browser. The two tags of the layout follow the system, and the first tag that matches wins. */
+function colorBrowserBar(theme: "light" | "dark" | undefined) {
+  document.getElementById("theme-color")?.remove();
+  const chosen = document
+    .querySelector(`meta[name="theme-color"][media*="${theme}"]`)
+    ?.cloneNode() as HTMLMetaElement | undefined;
+  if (!chosen) return;
+  chosen.id = "theme-color";
+  chosen.removeAttribute("media");
+  document.head.prepend(chosen);
+}
+
 /** Changes between light and dark. A choice that equals the system setting is not stored, so the page follows the system again. */
 function switchTheme() {
   const { dataset } = document.documentElement;
@@ -14,6 +26,7 @@ function switchTheme() {
   const theme = (dataset.theme ?? system) === "dark" ? "light" : "dark";
   if (theme === system) delete dataset.theme;
   else dataset.theme = theme;
+  colorBrowserBar(theme === system ? undefined : theme);
   try {
     if (theme === system) localStorage.removeItem("theme");
     else localStorage.setItem("theme", theme);
@@ -24,12 +37,19 @@ function switchTheme() {
 
 /** The new theme grows out of the button. */
 function revealTheme(button: HTMLElement) {
+  const root = document.documentElement;
   if (
     !document.startViewTransition ||
     matchMedia("(prefers-reduced-motion: reduce)").matches
-  )
-    return switchTheme();
-  const root = document.documentElement;
+  ) {
+    // Without the transitions of the single parts, which would change at different speeds.
+    root.dataset.themeChange = "";
+    switchTheme();
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => delete root.dataset.themeChange),
+    );
+    return;
+  }
   const { x, y, width, height } = button.getBoundingClientRect();
   root.style.setProperty("--reveal-x", `${x + width / 2}px`);
   root.style.setProperty("--reveal-y", `${y + height / 2}px`);

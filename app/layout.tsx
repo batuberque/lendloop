@@ -19,18 +19,24 @@ const bricolage = Bricolage_Grotesque({
 export const metadata: Metadata = {
   title: { default: "LendLoop", template: "%s | LendLoop" },
   description:
-    "A tool board for your neighborhood. Borrow what you need, lend what you don't.",
+    "A tool board for your neighborhood. Borrow what you need, lend what you don’t.",
 };
 
+/** The two values of `--background`. The bar of the browser cannot read a CSS variable. */
+const PAGE_COLOR = { light: "#e0e3e8", dark: "#0b131f" };
+
 export const viewport: Viewport = {
+  // On Android the keyboard then makes the page smaller, so it does not cover the buttons of a dialog.
+  interactiveWidget: "resizes-content",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#e0e3e8" },
-    { media: "(prefers-color-scheme: dark)", color: "#0b131f" },
+    { media: "(prefers-color-scheme: light)", color: PAGE_COLOR.light },
+    { media: "(prefers-color-scheme: dark)", color: PAGE_COLOR.dark },
   ],
 };
 
-/** Runs before the first paint, so a stored theme does not flash. `ThemeToggle` stores it. */
-const STORED_THEME = `try{const t=localStorage.getItem("theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch{}`;
+/** Runs before the first paint, so a stored theme does not flash. `ThemeToggle` stores it.
+ * React would take over a tag that equals one of its own and remove it with the next page. The empty `property` prevents that. */
+const STORED_THEME = `try{const t=localStorage.getItem("theme");if(t==="light"||t==="dark"){document.documentElement.dataset.theme=t;const m=document.createElement("meta");m.id=m.name="theme-color";m.content=${JSON.stringify(PAGE_COLOR)}[t];m.setAttribute("property","");document.head.prepend(m)}}catch{}`;
 
 const appearance = {
   variables: {
@@ -73,7 +79,11 @@ export default function RootLayout({
       suppressHydrationWarning
     >
       <head>
-        <script dangerouslySetInnerHTML={{ __html: STORED_THEME }} />
+        <script
+          dangerouslySetInnerHTML={{ __html: STORED_THEME }}
+          // A browser extension can add its own script first, and React compares that one with this.
+          suppressHydrationWarning
+        />
       </head>
       <body>
         <ClerkProvider appearance={appearance}>{children}</ClerkProvider>

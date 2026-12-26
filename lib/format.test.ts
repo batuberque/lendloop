@@ -5,6 +5,7 @@ import {
   firstLoanDay,
   formatDayCount,
   formatRange,
+  formatTime,
   loanProgress,
   loanState,
   toDay,
@@ -99,4 +100,9 @@ test("the timeline keeps the last day in time and grows only when the loan is la
   expect(at("2026-12-24", "2026-12-24")).toEqual({ today: 0.5, due: 1 });
   expect(at("2026-12-21", "2026-12-24")).toEqual({ today: 3.5 / 4, due: 1 });
   expect(at("2026-12-21", "2026-12-22")).toEqual({ today: 1, due: 0.5 });
+});
+
+test("a time outside the current year shows the year, so old failures are not read as new", () => {
+  expect(formatTime(Date.parse("2026-06-15T12:00:00Z"))).not.toContain("2026");
+  expect(formatTime(Date.parse("2025-06-15T12:00:00Z"))).toContain("2025");
 });

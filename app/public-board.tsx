@@ -1,12 +1,11 @@
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "@/convex/_generated/api";
 import { CATEGORY_LABELS } from "@/lib/format";
-import { ToolGrid } from "@/components/list";
+import { TOOL_CARD, ToolGrid } from "@/components/list";
 import { ToolBoard } from "@/components/tool-board";
 import { Skeleton } from "@/components/ui/skeleton";
 
-const cardClass =
-  "grid min-w-0 grid-cols-[5.5rem_minmax(0,1fr)] items-center rounded-xl bg-card p-1.5 sm:block";
+const cardClass = `${TOOL_CARD} items-center sm:block`;
 const textClass = "min-w-0 px-3 py-1 sm:px-2.5 sm:pt-4 sm:pb-2.5";
 
 export function PublicBoard({

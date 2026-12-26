@@ -44,7 +44,7 @@ export function SiteHeader() {
         <Link
           href="/tools"
           transitionTypes={["nav", directionTo(0)]}
-          className={`${linkClass} font-display text-xl font-semibold tracking-title`}
+          className={`${linkClass} font-display text-xl font-semibold tracking-title active:text-muted-foreground`}
         >
           LendLoop
         </Link>
@@ -63,7 +63,7 @@ export function SiteHeader() {
                   className={`${linkClass} text-sm font-medium transition-colors ${
                     pathname === href
                       ? "not-supports-[anchor-name:--a]:underline"
-                      : "text-muted-foreground hover:text-foreground"
+                      : "text-muted-foreground hover:text-foreground active:text-foreground"
                   }`}
                 >
                   {label}
@@ -144,12 +144,17 @@ function ConnectionLine() {
     () => false,
   );
   return (
+    // Over the page, so nothing moves and it also shows on a scrolled page and above a dialog.
+    // Radix hides everything behind a dialog from screen readers, except what has aria-live.
     <div
       role="status"
-      className="mx-auto w-full max-w-page px-4 text-sm sm:px-6"
+      aria-live="polite"
+      className="pointer-events-none fixed bottom-4 left-4 z-60 text-sm"
     >
       {offline && (
-        <p className="pb-3">We can&apos;t reach the server. Retrying.</p>
+        <p className="rounded-md border border-input bg-card px-3 py-2">
+          We can’t reach the server. Retrying.
+        </p>
       )}
     </div>
   );

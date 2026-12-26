@@ -2,6 +2,8 @@
 
 import { useLayoutEffect, useState } from "react";
 import { useSubmit } from "@/lib/use-submit";
+import { ErrorText } from "./error-text";
+import { PendingButton } from "./pending-button";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -67,22 +69,18 @@ export function ConfirmButton({
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{text}</AlertDialogDescription>
         </AlertDialogHeader>
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
+        {error && <ErrorText>{error}</ErrorText>}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending}>Go back</AlertDialogCancel>
-          <Button
+          <PendingButton
             variant={variant}
-            disabled={pending}
+            pending={pending}
             onClick={async () => {
               if (await submit(run, done)) setOpen(false);
             }}
           >
-            {pending ? "Saving…" : confirmLabel}
-          </Button>
+            {confirmLabel}
+          </PendingButton>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

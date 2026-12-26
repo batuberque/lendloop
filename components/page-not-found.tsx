@@ -7,7 +7,7 @@ export function PageNotFound() {
     <>
       <PageHeader title="Page not found" />
       <Button asChild>
-        <Link href="/tools" transitionTypes={["nav"]}>
+        <Link href="/tools" transitionTypes={["nav", "nav-back"]}>
           Browse tools
         </Link>
       </Button>

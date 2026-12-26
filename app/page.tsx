@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { EmptyState } from "@/components/empty-state";
 import { ListLimit } from "@/components/list";
+import { TextLink } from "@/components/text-link";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { api } from "@/convex/_generated/api";
 import { LazyToolField } from "./lazy-tool-field";
@@ -29,7 +30,8 @@ export default function Home() {
             LendLoop is a tool board for your neighborhood. Find a drill for the
             weekend, or lend the one in your garage.
           </p>
-          <div className="col-start-1">
+          {/* On the narrowest phones the button is wider than its column, so the drawing goes under it. */}
+          <div className="col-start-1 max-[375px]:col-end-3">
             <SignInCta />
           </div>
           {/* Has its size before the drawing loads, so that nothing moves. */}
@@ -66,23 +68,20 @@ async function AvailableTools() {
   if (!tools) {
     return (
       <EmptyState
-        title="We couldn't load the tools."
+        title="We couldn’t load the tools."
         action={
           // A full page load, so the retry is sure to fetch again.
-          // eslint-disable-next-line @next/next/no-html-link-for-pages
-          <a
-            href="/"
-            className="text-sm font-medium text-brand underline focus-visible:outline-2 focus-visible:outline-offset-2"
-          >
-            Try again
-          </a>
+          <TextLink href="/">Try again</TextLink>
         }
       />
     );
   }
   if (tools.length === 0) {
     return (
-      <EmptyState title="Nothing to borrow right now. You can lend a tool of your own." />
+      <EmptyState
+        title="Nothing to borrow right now."
+        text="You can lend a tool of your own."
+      />
     );
   }
   return (

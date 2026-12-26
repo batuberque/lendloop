@@ -37,11 +37,12 @@ export function Row({
       <div className="flex min-w-0 gap-4">
         {media}
         <div className="min-w-0 flex-1">
-          <div className="flex items-start justify-between gap-3 sm:justify-start">
+          {/* On a phone the badge goes under a long name instead of squeezing it. */}
+          <div className="flex flex-wrap items-start justify-between gap-x-3 sm:flex-nowrap sm:justify-start">
             <p className="min-w-0 font-medium text-pretty wrap-break-word">
               {name}
             </p>
-            <div className="flex h-[1.59375rem] shrink-0 items-center">
+            <div className="flex h-[1.59375rem] shrink-0 items-center empty:hidden">
               {badge}
             </div>
           </div>

@@ -3,6 +3,7 @@
 import { CalendarIcon } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { formatDay, toDay, toLocalDate } from "@/lib/format";
+import { ErrorText } from "./error-text";
 import { Button } from "./ui/button";
 import { Label } from "./ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
@@ -62,7 +63,7 @@ export function DateField({
             ref={ref}
             id={id}
             type="button"
-            variant="outline"
+            variant="field"
             // The label alone would hide the chosen day from screen readers.
             aria-labelledby={`${id}-label ${id}-value`}
             aria-describedby={
@@ -70,7 +71,6 @@ export function DateField({
               undefined
             }
             aria-invalid={error ? true : undefined}
-            className="w-full justify-between rounded-md px-3 text-base font-normal tabular-nums hover:bg-transparent active:scale-100 pointer-fine:text-sm dark:bg-input/10"
           >
             <span
               id={`${id}-value`}
@@ -126,9 +126,7 @@ export function DateField({
         </PopoverContent>
       </Popover>
       {error && (
-        <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
+        <ErrorText id={`${id}-error`}>{error}</ErrorText>
       )}
     </div>
   );

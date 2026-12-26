@@ -124,7 +124,7 @@ export function LoanRow({
 function Activity({ events }: { events: Loan["activity"] }) {
   return (
     <details className="group text-sm text-muted-foreground tabular-nums wrap-break-word">
-      <summary className="flex w-fit cursor-pointer list-none items-center gap-1 rounded-md hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
+      <summary className="relative flex w-fit cursor-pointer list-none items-center gap-1 rounded-md hover:text-foreground active:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 pointer-coarse:min-h-11 pointer-fine:before:absolute pointer-fine:before:-inset-2 [&::-webkit-details-marker]:hidden">
         Activity
         <ChevronDownIcon
           aria-hidden
