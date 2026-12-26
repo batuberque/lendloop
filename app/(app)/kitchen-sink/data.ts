@@ -7,6 +7,12 @@ export const LONGEST_NAME =
 const LONG_TEXT =
   "Works well on brick and concrete. The box has two batteries, a charger, a depth stop and a set of masonry bits from 5 to 12 mm.\nPlease charge both batteries before you bring it back. The second one holds less than it used to, so start with the first. The chuck needs a firm turn by hand to close, and it can slip when it is only half closed. Use ear protection. If the drill stops, let it cool down for ten minutes and try again. I am at home in the evening after 18:00, so please bring it back then.";
 
+/** The first one has 280 characters, the most a note can have, see `convex/loans.ts`. */
+export const NOTES = [
+  "Tighten the chain every ten minutes, and keep the spare key in the side pocket of the bag. The zip on the left side sticks, so pull it slowly and never by the loose thread. Dry everything before you pack it. The pegs bend in stony ground, so bring a mallet. Ask if it jams at all.",
+  "Tighten the chain every ten minutes.",
+];
+
 export const TOOLS: Tool[] = [
   {
     _id: "sample-drill" as Id<"tools">,
@@ -71,6 +77,7 @@ export function sampleLoans(): Loan[] {
     startDate: addDays(today, start),
     endDate: addDays(today, end),
     status,
+    note: undefined,
     activity: [],
     ...more,
   });
@@ -105,6 +112,6 @@ export function sampleLoans(): Loan[] {
     loan("expired", "pending", -5, -1),
     loan("declined", "declined", 1, 2),
     loan("cancelled", "cancelled", 1, 2),
-    loan("returned", "returned", -12, -8),
+    loan("returned", "returned", -12, -8, { note: NOTES[0] }),
   ];
 }

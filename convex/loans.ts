@@ -18,6 +18,8 @@ const MAX_REQUESTS_PER_DAY = 20;
 const DAY_MS = 24 * 60 * 60 * 1000;
 // One mutation can schedule 1000 functions, and each decline schedules 2.
 const DECLINE_BATCH = 100;
+const MAX_NOTE = 280;
+const NOTES_SHOWN = 3;
 
 /** Every status change goes through here, so no change can miss its notification. */
 async function changeStatus(
@@ -191,6 +193,64 @@ export const markReturned = mutation({
   },
 });
 
+export const leaveNote = mutation({
+  args: { loanId: v.id("loans"), note: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { loanId, note }) => {
+    const loan = await getOwnLoan(
+      ctx,
+      loanId,
+      "borrowerId",
+      "You can write a note only about your own loans.",
+      "returned",
+    );
+    if (loan.note === "")
+      throw new ConvexError("The lender removed your note for this loan.");
+    const text = note.trim();
+    if (text.length < 1 || text.length > MAX_NOTE)
+      throw new ConvexError(`The note must have 1 to ${MAX_NOTE} characters.`);
+    await ctx.db.patch("loans", loanId, { note: text });
+    return null;
+  },
+});
+
+export const removeNote = mutation({
+  args: { loanId: v.id("loans") },
+  returns: v.null(),
+  handler: async (ctx, { loanId }) => {
+    const loan = await getOwnLoan(
+      ctx,
+      loanId,
+      "ownerId",
+      "Only the owner of the tool can remove a note.",
+      "returned",
+    );
+    if (!loan.note) throw new ConvexError("There is no note to remove.");
+    await ctx.db.patch("loans", loanId, { note: "" });
+    return null;
+  },
+});
+
+// Plain strings only: an author, date or loan id would tell members who borrowed what.
+export const notes = query({
+  args: { toolId: v.id("tools") },
+  returns: v.array(v.string()),
+  handler: async (ctx, { toolId }) => {
+    await requireUser(ctx);
+    const tool = await ctx.db.get("tools", toolId);
+    if (!tool || tool.removed) return [];
+    // shortcut: only the newest 50 returned loans are read, so an older note drops out. Index the notes when a tool is lent that often.
+    const returned = await ctx.db
+      .query("loans")
+      .withIndex("by_tool_status", (q) =>
+        q.eq("toolId", toolId).eq("status", "returned"),
+      )
+      .order("desc")
+      .take(50);
+    return returned.flatMap((loan) => loan.note || []).slice(0, NOTES_SHOWN);
+  },
+});
+
 async function present(ctx: QueryCtx, loan: Doc<"loans">) {
   const [tool, owner, borrower, events] = await Promise.all([
     ctx.db.get("tools", loan.toolId),
@@ -212,6 +272,7 @@ async function present(ctx: QueryCtx, loan: Doc<"loans">) {
     startDate: loan.startDate,
     endDate: loan.endDate,
     status: loan.status,
+    note: loan.note,
     activity: events.map((e) => ({
       _id: e._id,
       kind: e.kind,

@@ -72,7 +72,24 @@ export function IncomingRequests() {
 function actionsFor(loan: Loan) {
   if (loan.status === "pending") return <AnswerActions loan={loan} />;
   if (loan.status === "approved") return <ReturnAction loan={loan} />;
+  if (loan.status === "returned" && loan.note)
+    return <RemoveNoteAction loan={loan} />;
   return undefined;
+}
+
+function RemoveNoteAction({ loan }: { loan: Loan }) {
+  const removeNote = useMutation(api.loans.removeNote);
+  return (
+    <ConfirmButton
+      label="Remove note"
+      name={`Remove note: ${loan.toolName} from ${loan.borrowerName}`}
+      title={`Remove the note about "${loan.toolName}"?`}
+      text={`Members will no longer see it. ${loan.borrowerName} cannot write a new one for this loan.`}
+      confirmLabel="Remove note"
+      done="Note removed."
+      run={() => removeNote({ loanId: loan._id })}
+    />
+  );
 }
 
 function AnswerActions({ loan }: { loan: Loan }) {

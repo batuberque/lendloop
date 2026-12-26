@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import { loanState, type Loan, type LoanState } from "@/lib/format";
 import { useLive } from "@/lib/use-live";
+import { NoteDialog } from "./note-dialog";
 
 /** The states of the "Active" section, in display order. */
 const ACTIVE: LoanState[] = ["overdue", "approved", "pending"];
@@ -44,6 +45,26 @@ export function MyRequests() {
     );
   const past = loans.filter((loan) => !ACTIVE.includes(loanState(loan)));
 
+  function actionsFor(loan: Loan) {
+    if (loanState(loan) === "pending") {
+      return (
+        <ConfirmButton
+          label="Cancel request"
+          name={`Cancel request: ${loan.toolName}`}
+          title={`Cancel your request for "${loan.toolName}"?`}
+          text="You can send a new one later."
+          confirmLabel="Cancel request"
+          done="Request cancelled."
+          run={() => cancel({ loanId: loan._id })}
+        />
+      );
+    }
+    // An empty note was removed by the lender, and cannot be written again.
+    if (loan.status === "returned" && loan.note !== "")
+      return <NoteDialog loan={loan} />;
+    return undefined;
+  }
+
   const section = (title: string, rows: Loan[]) =>
     rows.length > 0 && (
       <ListSection title={title}>
@@ -52,19 +73,7 @@ export function MyRequests() {
             key={loan._id}
             loan={loan}
             viewer="borrower"
-            actions={
-              loanState(loan) === "pending" && (
-                <ConfirmButton
-                  label="Cancel request"
-                  name={`Cancel request: ${loan.toolName}`}
-                  title={`Cancel your request for "${loan.toolName}"?`}
-                  text="You can send a new one later."
-                  confirmLabel="Cancel request"
-                  done="Request cancelled."
-                  run={() => cancel({ loanId: loan._id })}
-                />
-              )
-            }
+            actions={actionsFor(loan)}
           />
         ))}
       </ListSection>

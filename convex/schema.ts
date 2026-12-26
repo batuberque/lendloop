@@ -60,6 +60,8 @@ export default defineSchema({
     startDate: v.string(),
     endDate: v.string(),
     status: loanStatus,
+    // The borrower's note about the tool. Missing: never written. Empty string: removed for good.
+    note: v.optional(v.string()),
   })
     .index("by_tool_status", ["toolId", "status"])
     .index("by_owner", ["ownerId"])

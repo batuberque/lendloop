@@ -30,7 +30,7 @@ import { useSubmit } from "@/lib/use-submit";
 import { ToolFormDialog } from "../listings/tool-form-dialog";
 import { RequestDialog } from "../tools/request-dialog";
 import { Cell, Cells, Section } from "./cell";
-import { LONGEST_NAME, MY_TOOLS, TOOLS } from "./data";
+import { LONGEST_NAME, MY_TOOLS, NOTES, TOOLS } from "./data";
 
 function Field({
   label,
@@ -223,6 +223,7 @@ export function FormsSection() {
           <div className="flex flex-wrap gap-2">
             <RequestDialog
               tool={TOOLS[0]}
+              notes={NOTES}
               open={requestOpen}
               onOpenChange={setRequestOpen}
             />

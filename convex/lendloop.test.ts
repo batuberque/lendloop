@@ -529,6 +529,132 @@ describe("loan rules", () => {
   });
 });
 
+describe("notes for the next neighbor", () => {
+  async function returnedLoan(s: Awaited<ReturnType<typeof setup>>) {
+    const loanId = await s.requestLoan();
+    await s.owner.mutation(api.loans.decide, { loanId, approve: true });
+    await s.owner.mutation(api.loans.markReturned, { loanId });
+    return loanId;
+  }
+
+  test("only the borrower writes, because the note speaks from use, and only after the return", async () => {
+    const s = await setup();
+    const { owner, borrower, stranger, admin } = s;
+    const loanId = await s.requestLoan();
+    const write = (who = borrower) =>
+      who.mutation(api.loans.leaveNote, { loanId, note: "Charge it first." });
+    await expect(write()).rejects.toThrow("already pending");
+    await owner.mutation(api.loans.decide, { loanId, approve: true });
+    await expect(write()).rejects.toThrow("already approved");
+    await owner.mutation(api.loans.markReturned, { loanId });
+    for (const who of [owner, stranger, admin])
+      await expect(write(who)).rejects.toThrow("your own loans");
+    await write();
+    expect(await borrower.query(api.loans.myRequests, {})).toMatchObject([
+      { note: "Charge it first." },
+    ]);
+  });
+
+  test("a stranger gets the same refusal whatever the status is, so a loan id reveals nothing", async () => {
+    const s = await setup();
+    const { owner, stranger } = s;
+    const loanId = await s.requestLoan();
+    const refused = async () => {
+      await expect(
+        stranger.mutation(api.loans.leaveNote, { loanId, note: "x" }),
+      ).rejects.toThrow("You can write a note only about your own loans.");
+      await expect(
+        stranger.mutation(api.loans.removeNote, { loanId }),
+      ).rejects.toThrow("Only the owner of the tool can remove a note.");
+    };
+    await refused();
+    await owner.mutation(api.loans.decide, { loanId, approve: true });
+    await refused();
+    await owner.mutation(api.loans.markReturned, { loanId });
+    await refused();
+  });
+
+  test("only the lender removes a note, and the borrower cannot put it back", async () => {
+    const s = await setup();
+    const { owner, borrower, admin, toolId } = s;
+    const loanId = await returnedLoan(s);
+    const remove = (who = owner) =>
+      who.mutation(api.loans.removeNote, { loanId });
+    const write = (note: string) =>
+      borrower.mutation(api.loans.leaveNote, { loanId, note });
+    await expect(remove()).rejects.toThrow("no note");
+    await write("First try");
+    await write("Second try");
+    expect(await owner.query(api.loans.notes, { toolId })).toEqual([
+      "Second try",
+    ]);
+    for (const who of [borrower, admin])
+      await expect(remove(who)).rejects.toThrow("Only the owner");
+    await remove();
+    await expect(write("Back again")).rejects.toThrow("removed your note");
+    await expect(remove()).rejects.toThrow("no note");
+    expect(await owner.query(api.loans.notes, { toolId })).toEqual([]);
+  });
+
+  test("a note is trimmed and short, so it stays one readable hint", async () => {
+    const s = await setup();
+    const loanId = await returnedLoan(s);
+    const write = (note: string) =>
+      s.borrower.mutation(api.loans.leaveNote, { loanId, note });
+    for (const bad of ["", "   \n ", "x".repeat(281)])
+      await expect(write(bad)).rejects.toThrow("1 to 280");
+    await write("x");
+    await write(`  ${"x".repeat(280)}  `);
+    expect(await s.owner.query(api.loans.notes, { toolId: s.toolId })).toEqual([
+      "x".repeat(280),
+    ]);
+  });
+
+  test("members read the 3 newest notes as bare text, so nobody learns who borrowed what", async () => {
+    const s = await setup();
+    const { t, owner, borrower, stranger, toolId } = s;
+    const loanIds = [];
+    for (let i = 0; i < 5; i++) {
+      loanIds.push(await returnedLoan(s));
+      vi.advanceTimersByTime(1000);
+    }
+    // Written oldest last, so the order follows the loans and not the writing. The newest loan has none.
+    for (const i of [3, 2, 1, 0])
+      await borrower.mutation(api.loans.leaveNote, {
+        loanId: loanIds[i],
+        note: `Loan ${i}`,
+      });
+    expect(await stranger.query(api.loans.notes, { toolId })).toEqual([
+      "Loan 3",
+      "Loan 2",
+      "Loan 1",
+    ]);
+    await expect(t.query(api.loans.notes, { toolId })).rejects.toThrow(
+      "Sign in",
+    );
+    await owner.mutation(api.tools.remove, { toolId });
+    expect(await stranger.query(api.loans.notes, { toolId })).toEqual([]);
+  });
+
+  test("a note stays inside the app: no notification, and nothing on the public page", async () => {
+    const s = await setup();
+    const loanId = await returnedLoan(s);
+    const events = () =>
+      s.t.run((ctx) => ctx.db.query("automationEvents").collect());
+    const before = await events();
+    await s.borrower.mutation(api.loans.leaveNote, {
+      loanId,
+      note: "Charge it first.",
+    });
+    expect(await events()).toEqual(before);
+    await s.owner.mutation(api.loans.removeNote, { loanId });
+    expect(await events()).toEqual(before);
+    expect(await s.t.query(api.tools.listPublic, {})).toEqual([
+      { name: "Hammer drill", category: "power tools" },
+    ]);
+  });
+});
+
 describe("automation", () => {
   const call = async (
     t: Awaited<ReturnType<typeof setup>>["t"],

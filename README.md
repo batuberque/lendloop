@@ -1,6 +1,6 @@
 # LendLoop
 
-LendLoop is a tool-lending board for a neighborhood. Members list tools, ask to borrow them for a date range, approve or decline requests and confirm returns. Visitors who are not signed in see only the name and category of available tools. An admin can remove listings, see all loans, mark Trusted Lenders and see automation failures. The stack is Next.js 16 (App Router), Clerk 7, Convex, n8n and TypeScript. I wrote the code in this repository with the help of an LLM.
+LendLoop is a tool-lending board for a neighborhood. Members list tools, ask to borrow them for a date range, approve or decline requests and confirm returns. After a return, the borrower can leave a short note about the tool for the next person who asks for it. Visitors who are not signed in see only the name and category of available tools. An admin can remove listings, see all loans, mark Trusted Lenders and see automation failures. The stack is Next.js 16 (App Router), Clerk 7, Convex, n8n and TypeScript. I wrote the code in this repository with the help of an LLM.
 
 Notifications are mocked. No email, chat or SMS leaves the system.
 
@@ -119,6 +119,7 @@ Use two accounts, A and B. Open B in a private window.
 4. B: **My requests**, open **Activity** on the loan. A notice goes `queued`, then `sending`, then `sent`.
 5. In n8n, open the executions of **LendLoop: loan notifications**, pick the latest run and open the node **Send mock notification**. Its output has the recipient and the message text.
 6. A: **Mark as returned**.
+7. B: **My requests**, **Leave a note**, **Save note**. The note now shows under **Request to borrow** for that tool, and A can select **Remove note** under **Incoming requests**.
 
 `sent` means that n8n built the message and reported success to Convex. Nobody receives anything. The message exists only in the n8n execution log.
 
@@ -194,6 +195,7 @@ Three checks keep the code and the system together:
 | One HMAC secret per direction, and the path is part of the signed text | A leak of one secret does not open the other direction. A signature for one endpoint fails on another |
 | Secrets are stored as n8n credentials and the setup script passes them from `.env.n8n.local` to the container through stdin | They are not in the workflow files or in the container environment |
 | n8n listens on `127.0.0.1` only | The editor is not reachable from the network |
+| Notes reach other members as plain text, without author, date or loan id | Members must not learn who borrowed what. The borrower, the lender and admins see a note on the loan itself |
 | Removed tools are hidden, not deleted | Past loans can still show the tool name |
 | Security headers and an enforced Content Security Policy (`next.config.ts`) | They limit which origins can be loaded and block framing |
 
@@ -202,6 +204,8 @@ Known limits:
 - Anyone who can sign up in the Clerk application is a member. There is no invitation and no check that a person lives in the neighborhood.
 - Names are not verified. A member can use a neighbor's name in Clerk, and a lender sees only the name on a request, not the email.
 - Tool names are free text and public. Someone can type personal data into one.
+- Notes are free text. The only moderation is that the lender can remove one. An admin cannot.
+- In a small neighborhood, or for a tool with a single past borrower, members can guess who wrote a note.
 - The CSP allows inline scripts (`'unsafe-inline'`). Nonces would remove the static pages. React escaping is the protection against injected markup.
 - A signature is valid for 300 seconds and there is no nonce. A captured call can be replayed in that window. The claim stops a second send of an event that another run is `sending`, or that is `sent` or `skipped`. Local traffic is plain HTTP.
 - A run that sends and then fails to report it is shown as `failed` although the message went out, until a late report corrects it. A later delivery, run or **Send again** for the same key could send it twice. Delivery is not exactly once.
@@ -255,7 +259,7 @@ A `failed` row is not strictly final: in an earlier stress run a slow fake n8n r
 
 Before skipped events, **Send again**, the batches and the request limit were added, the n8n workflows were also tried against the running stack: wrong and old signatures, repeated events, n8n stopped, Convex unreachable and a failing run. With the schedule set to every minute, it fired by itself and left one reminder for the overdue loan.
 
-On 2026-12-26, with Convex and n8n running, a scripted browser run with two signed-in users covered one loan from listing to return, and its request and approval notices reached `sent`. On a local production build, an axe scan of every page and of the two form dialogs found nothing (pages in both themes, each dialog in one), and Lighthouse (mobile, public page, median of 3 runs) gave 95 for performance and 100 for accessibility. Not tested: a screen reader, Safari, Firefox or a real phone.
+On 2026-12-26, with Convex and n8n running, a scripted browser run with two signed-in users covered one loan from listing to return, and its request and approval notices reached `sent`. On a local production build, an axe scan of every page and of the two form dialogs found nothing (pages in both themes, each dialog in one), and Lighthouse (mobile, public page, median of 3 runs) gave 95 for performance and 100 for accessibility. Notes were added after that: writing, editing, reading and removing one was tried in a browser with two signed-in users, but the axe scan and Lighthouse were not run again. Not tested: a screen reader, Safari, Firefox or a real phone.
 
 ## What I would change for production
 

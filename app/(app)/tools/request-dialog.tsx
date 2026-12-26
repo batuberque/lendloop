@@ -31,11 +31,13 @@ import { useSubmit } from "@/lib/use-submit";
 
 type Props = {
   tool: Tool;
+  /** What earlier borrowers wrote about the tool. */
+  notes: string[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
 };
 
-export function RequestDialog({ tool, open, onOpenChange }: Props) {
+export function RequestDialog({ tool, notes, open, onOpenChange }: Props) {
   const submission = useSubmit();
   return (
     <Dialog
@@ -56,6 +58,7 @@ export function RequestDialog({ tool, open, onOpenChange }: Props) {
       <DialogContent>
         <RequestForm
           tool={tool}
+          notes={notes}
           submission={submission}
           close={() => onOpenChange(false)}
         />
@@ -64,14 +67,34 @@ export function RequestDialog({ tool, open, onOpenChange }: Props) {
   );
 }
 
+function Notes({ notes }: { notes: string[] }) {
+  const headingId = useId();
+  return (
+    <section aria-labelledby={headingId} className="grid gap-2 text-sm">
+      <h3 id={headingId} className="font-medium">
+        From earlier borrowers
+      </h3>
+      <ul className="grid gap-2 text-muted-foreground">
+        {notes.map((note, i) => (
+          <li key={i} className="max-w-[65ch] wrap-break-word">
+            “{note}”
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 type FormProps = {
   tool: Tool;
+  notes: string[];
   submission: ReturnType<typeof useSubmit>;
   close: () => void;
 };
 
 function RequestForm({
   tool,
+  notes,
   submission: { pending, error, submit },
   close,
 }: FormProps) {
@@ -112,6 +135,7 @@ function RequestForm({
           </div>
         </DialogDescription>
       </DialogHeader>
+      {notes.length > 0 && <Notes notes={notes} />}
       <form onSubmit={send} className="grid gap-5">
         <DateField
           label="First day"

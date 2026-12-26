@@ -109,6 +109,14 @@ function ToolList({ category }: { category?: Category }) {
 
 function ToolItem({ tool, requested }: { tool: Tool; requested: boolean }) {
   const [open, setOpen] = useState(false);
+  const result = useQuery(
+    api.loans.notes,
+    open ? { toolId: tool._id } : "skip",
+  );
+  // The closing dialog is still on screen when the query skips, so it keeps the last notes.
+  // Not `useLive`: its deferred render could start a view transition when the notes arrive.
+  const [notes, setNotes] = useState(result);
+  if (result !== undefined && result !== notes) setNotes(result);
   // Next keeps a visited route mounted but hidden, so close the dialog when the route goes away.
   useLayoutEffect(() => () => setOpen(false), []);
 
@@ -131,7 +139,15 @@ function ToolItem({ tool, requested }: { tool: Tool; requested: boolean }) {
         );
       }
     }
-    return <RequestDialog tool={tool} open={open} onOpenChange={setOpen} />;
+    return (
+      <RequestDialog
+        tool={tool}
+        notes={notes ?? []}
+        // Opens with its notes, because late ones would push the fields.
+        open={open && notes !== undefined}
+        onOpenChange={setOpen}
+      />
+    );
   }
 
   return <ToolCard tool={tool} action={action()} />;

@@ -116,6 +116,11 @@ export function LoanRow({
         <p className="text-sm text-muted-foreground wrap-break-word">
           {people(loan, viewer)}
         </p>
+        {loan.note && (
+          <p className="mt-1 text-sm text-muted-foreground wrap-break-word">
+            Note for the next neighbor: “{loan.note}”
+          </p>
+        )}
       </Row>
     </ViewTransition>
   );
